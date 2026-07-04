@@ -1,0 +1,25 @@
+{
+  "vendor": "nvidia",
+  "backend": "nvidia-cuda",
+  "chip": "NEEDS_PARSE_FROM_DEVICE_QUERY",
+  "arch": "NEEDS_PROBE",
+  "device_query": {
+    "nvidia_smi_L": "GPU 0: NVIDIA H20-3e (UUID: GPU-e4dd7baa-1129-83da-c435-9dfb30c5a2bd)\nGPU 1: NVIDIA H20-3e (UUID: GPU-887130d3-3943-53f2-2b73-256dfa2c33f6)\nGPU 2: NVIDIA H20-3e (UUID: GPU-23b98664-cb9b-3da6-3db1-bb5237de6c5f)\nGPU 3: NVIDIA H20-3e (UUID: GPU-ea727e6d-1b23-a7b9-8f08-738ab6ee579c)\nGPU 4: NVIDIA H20-3e (UUID: GPU-171327bb-f072-bc4d-cf6a-5b73094a4d56)\nGPU 5: NVIDIA H20-3e (UUID: GPU-27ad1367-bad0-f724-3ff0-596f5d6c9c56)\nGPU 6: NVIDIA H20-3e (UUID: GPU-e0051d04-bd92-35e6-7059-34ddaaea6978)\nGPU 7: NVIDIA H20-3e (UUID: GPU-187f3aab-7eed-5db3-9c7c-85273118558a)",
+    "nvidia_smi_query": "NVIDIA H20-3e, GPU-e4dd7baa-1129-83da-c435-9dfb30c5a2bd, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-887130d3-3943-53f2-2b73-256dfa2c33f6, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-23b98664-cb9b-3da6-3db1-bb5237de6c5f, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-ea727e6d-1b23-a7b9-8f08-738ab6ee579c, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-171327bb-f072-bc4d-cf6a-5b73094a4d56, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-27ad1367-bad0-f724-3ff0-596f5d6c9c56, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-e0051d04-bd92-35e6-7059-34ddaaea6978, 143771 MiB, 595.45.04\nNVIDIA H20-3e, GPU-187f3aab-7eed-5db3-9c7c-85273118558a, 143771 MiB, 595.45.04"
+  },
+  "toolchain": {
+    "python": "3.11.15",
+    "platform": "Linux-5.15.0-100-generic-x86_64-with-glibc2.35",
+    "nvcc": "MISSING_TOOL",
+    "ncu": "NVIDIA (R) Nsight Compute Command Line Profiler\nCopyright (c) 2018-2026 NVIDIA Corporation\nVersion 2026.1.0.0 (build 37603112) (public-release)",
+    "visible_devices": ""
+  },
+  "measurement": {
+    "clock_mode": "NEEDS_RECORDING",
+    "power_limit": "NEEDS_RECORDING",
+    "exclusive_device": "NEEDS_CONFIRMATION",
+    "warmup": 50,
+    "repeats": 100
+  },
+  "target_id": "target.6e5a9a94238c6ddd"
+}
