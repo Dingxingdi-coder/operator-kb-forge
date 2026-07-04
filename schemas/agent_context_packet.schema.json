@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentContextPacket",
+  "type": "object",
+  "required": [
+    "task",
+    "stage",
+    "constraints",
+    "records",
+    "do_not",
+    "exit_criteria"
+  ],
+  "properties": {
+    "task": {
+      "type": "object"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "do_not": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "exit_criteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

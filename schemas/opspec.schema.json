@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpSpec",
+  "type": "object",
+  "required": [
+    "op_id",
+    "operator_family",
+    "version",
+    "inputs",
+    "outputs",
+    "semantics",
+    "tolerance",
+    "test_matrix"
+  ],
+  "properties": {
+    "op_id": {
+      "type": "string"
+    },
+    "operator_family": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tensor"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/tensor"
+      }
+    },
+    "attributes": {
+      "type": "object"
+    },
+    "semantics": {
+      "type": "string"
+    },
+    "shape_rules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dtype_rules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "layout_rules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "aliasing": {
+      "type": "object"
+    },
+    "gradient": {
+      "type": "object"
+    },
+    "tolerance": {
+      "type": "object"
+    },
+    "allowed_composition": {
+      "type": "object"
+    },
+    "test_matrix": {
+      "type": "object"
+    },
+    "provenance": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "tensor": {
+      "type": "object",
+      "required": [
+        "name",
+        "shape",
+        "dtypes",
+        "layouts"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "dtypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layouts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stride": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

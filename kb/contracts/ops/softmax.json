@@ -1,0 +1,123 @@
+{
+  "op_id": "op.softmax.rowwise.v1",
+  "operator_family": "softmax",
+  "version": "1.0.0",
+  "description": "Row-wise softmax over the last dimension of a 2D or flattened tensor.",
+  "inputs": [
+    {
+      "name": "x",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "fp32",
+        "fp16",
+        "bf16"
+      ],
+      "layouts": [
+        "contiguous",
+        "strided"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "y",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "same_as_x"
+      ],
+      "layouts": [
+        "contiguous"
+      ]
+    }
+  ],
+  "attributes": {
+    "axis": -1
+  },
+  "semantics": "For each row m, y[m,n] = exp(x[m,n] - max_n x[m,n]) / sum_n exp(x[m,n] - max_n x[m,n]).",
+  "shape_rules": [
+    "M >= 0",
+    "N >= 0",
+    "output shape equals input shape"
+  ],
+  "dtype_rules": [
+    "accumulate max and sum in fp32 for fp16/bf16 inputs unless OpSpec override allows lower precision"
+  ],
+  "layout_rules": [
+    "support contiguous inputs by default",
+    "strided support requires explicit stride arguments and tests"
+  ],
+  "aliasing": {
+    "output_may_alias_input": false
+  },
+  "gradient": {
+    "required": false
+  },
+  "tolerance": {
+    "fp32": {
+      "atol": 1e-06,
+      "rtol": 1e-06
+    },
+    "fp16": {
+      "atol": 0.001,
+      "rtol": 0.001
+    },
+    "bf16": {
+      "atol": 0.02,
+      "rtol": 0.02
+    }
+  },
+  "allowed_composition": {
+    "library_calls_inside_candidate": false,
+    "framework_fallback": false
+  },
+  "test_matrix": {
+    "shapes": [
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        127
+      ],
+      [
+        3,
+        257
+      ],
+      [
+        32,
+        1024
+      ],
+      [
+        4096,
+        4096
+      ]
+    ],
+    "edge_shapes": [
+      "N = tile - 1",
+      "N = tile",
+      "N = tile + 1",
+      "prime N"
+    ],
+    "layouts": [
+      "contiguous",
+      "transposed_if_supported"
+    ],
+    "values": [
+      "normal",
+      "large_positive",
+      "large_negative",
+      "contains_inf_if_reference_supports"
+    ],
+    "repeat_determinism": 3
+  },
+  "provenance": {
+    "source": "seed_contract"
+  }
+}

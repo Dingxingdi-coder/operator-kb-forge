@@ -1,0 +1,128 @@
+{
+  "op_id": "op.layernorm.v1",
+  "operator_family": "layernorm",
+  "version": "1.0.0",
+  "description": "Layer normalization over the last dimension.",
+  "inputs": [
+    {
+      "name": "x",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "fp32",
+        "fp16",
+        "bf16"
+      ],
+      "layouts": [
+        "contiguous",
+        "strided"
+      ]
+    },
+    {
+      "name": "gamma",
+      "shape": [
+        "N"
+      ],
+      "dtypes": [
+        "same_as_x"
+      ],
+      "layouts": [
+        "contiguous"
+      ]
+    },
+    {
+      "name": "beta",
+      "shape": [
+        "N"
+      ],
+      "dtypes": [
+        "same_as_x"
+      ],
+      "layouts": [
+        "contiguous"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "y",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "same_as_x"
+      ],
+      "layouts": [
+        "contiguous"
+      ]
+    }
+  ],
+  "attributes": {
+    "epsilon": 1e-05
+  },
+  "semantics": "For each row, normalize by row mean and variance, then apply gamma and beta.",
+  "shape_rules": [
+    "gamma.shape[0] == beta.shape[0] == x.shape[-1]"
+  ],
+  "dtype_rules": [
+    "mean and variance should accumulate in fp32 for fp16/bf16"
+  ],
+  "layout_rules": [
+    "row-wise contiguous path is the initial target"
+  ],
+  "aliasing": {
+    "output_may_alias_input": false
+  },
+  "gradient": {
+    "required": false
+  },
+  "tolerance": {
+    "fp32": {
+      "atol": 1e-05,
+      "rtol": 1e-05
+    },
+    "fp16": {
+      "atol": 0.01,
+      "rtol": 0.01
+    },
+    "bf16": {
+      "atol": 0.02,
+      "rtol": 0.02
+    }
+  },
+  "allowed_composition": {
+    "library_calls_inside_candidate": false,
+    "framework_fallback": false
+  },
+  "test_matrix": {
+    "shapes": [
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        127
+      ],
+      [
+        32,
+        1024
+      ],
+      [
+        4096,
+        4096
+      ]
+    ],
+    "values": [
+      "normal",
+      "constant_row",
+      "large_small_mix"
+    ]
+  },
+  "provenance": {
+    "source": "seed_contract"
+  }
+}

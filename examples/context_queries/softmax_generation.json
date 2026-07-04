@@ -1,0 +1,7 @@
+{
+  "op": "softmax",
+  "backend": "triton",
+  "stage": "generation",
+  "dtype": "fp16",
+  "shape": "4096x4096"
+}

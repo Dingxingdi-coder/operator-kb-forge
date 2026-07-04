@@ -1,0 +1,52 @@
+{
+  "record_id": "skill.reduction.tail_masking.v1",
+  "record_type": "optimization_skill",
+  "stage": [
+    "generation",
+    "correctness",
+    "compile"
+  ],
+  "summary": "Use explicit masks and identity values for tail elements in reductions.",
+  "trigger": {
+    "operator_family": "reduction",
+    "symptoms": [
+      "wrong_on_prime_N",
+      "out_of_bounds",
+      "nan_from_tail"
+    ]
+  },
+  "guards": {
+    "backends": [
+      "cuda",
+      "triton",
+      "hip",
+      "ascendc",
+      "pallas"
+    ]
+  },
+  "invalid_when": [
+    "reduction identity differs from operation and is not recorded"
+  ],
+  "action": {
+    "edit": "Load tail elements with mask and operation identity. For max use -inf; for sum use 0; for product use 1.",
+    "checks": [
+      "tile-1/tile/tile+1",
+      "prime dimensions"
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "operator correctness heuristics"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "reduction",
+    "correctness",
+    "mask"
+  ]
+}

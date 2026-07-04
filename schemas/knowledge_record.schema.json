@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KnowledgeRecord",
+  "type": "object",
+  "required": [
+    "record_id",
+    "record_type",
+    "stage",
+    "summary",
+    "trigger",
+    "guards",
+    "action",
+    "evidence",
+    "lineage"
+  ],
+  "properties": {
+    "record_id": {
+      "type": "string"
+    },
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "constraint",
+        "optimization_skill",
+        "failure_signature",
+        "template",
+        "profile_record",
+        "trajectory_record",
+        "stop_capsule"
+      ]
+    },
+    "stage": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "trigger": {
+      "type": "object"
+    },
+    "guards": {
+      "type": "object"
+    },
+    "invalid_when": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "action": {
+      "type": "object"
+    },
+    "evidence": {
+      "type": "object"
+    },
+    "lineage": {
+      "type": "object"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

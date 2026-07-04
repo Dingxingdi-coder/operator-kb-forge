@@ -1,0 +1,45 @@
+{
+  "record_id": "skill.shared_memory.bank_conflict_padding.v1",
+  "record_type": "optimization_skill",
+  "stage": [
+    "perf"
+  ],
+  "summary": "Use padding or swizzled layout when shared-memory bank conflicts dominate.",
+  "trigger": {
+    "symptoms": [
+      "shared_bank_conflict",
+      "stall_memory_dependency"
+    ]
+  },
+  "guards": {
+    "backends": [
+      "cuda",
+      "triton",
+      "cute",
+      "hip"
+    ],
+    "requires_profile": true
+  },
+  "invalid_when": [
+    "no shared memory is used",
+    "padding breaks vectorized layout"
+  ],
+  "action": {
+    "edit": "Add padding to shared-memory leading dimension or use a swizzled layout. Re-measure bank conflicts and occupancy."
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "CUDA shared memory optimization practice"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "shared-memory",
+    "bank-conflict",
+    "layout"
+  ]
+}

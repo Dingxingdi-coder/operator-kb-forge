@@ -1,0 +1,48 @@
+{
+  "record_id": "failure.triton.mask.out_of_bounds.v1",
+  "record_type": "failure_signature",
+  "stage": [
+    "compile",
+    "correctness"
+  ],
+  "summary": "Triton candidate fails on non-power-of-two or prime dimensions because tail loads/stores are not masked.",
+  "trigger": {
+    "backends": [
+      "triton"
+    ],
+    "error_classes": [
+      "numerical_mismatch",
+      "illegal_memory_access"
+    ],
+    "message_patterns": [
+      "mismatch on prime shape",
+      "CUDA illegal memory access"
+    ]
+  },
+  "guards": {
+    "operator_families": [
+      "softmax",
+      "reduction",
+      "layernorm",
+      "matmul"
+    ]
+  },
+  "invalid_when": [
+    "all dimensions are statically guaranteed multiples of tile"
+  ],
+  "action": {
+    "fix": "Add masks for loads and stores. Use identity values for masked reduction loads. Add tile-1/tile/tile+1 tests."
+  },
+  "evidence": {
+    "status": "seed"
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "triton",
+    "mask",
+    "correctness"
+  ]
+}

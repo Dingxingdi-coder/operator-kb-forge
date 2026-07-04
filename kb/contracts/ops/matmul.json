@@ -1,0 +1,133 @@
+{
+  "op_id": "op.matmul.v1",
+  "operator_family": "matmul",
+  "version": "1.0.0",
+  "description": "Matrix multiplication C = A @ B with optional accumulation precision rule.",
+  "inputs": [
+    {
+      "name": "A",
+      "shape": [
+        "M",
+        "K"
+      ],
+      "dtypes": [
+        "fp16",
+        "bf16",
+        "fp32"
+      ],
+      "layouts": [
+        "row_major",
+        "column_major",
+        "strided"
+      ]
+    },
+    {
+      "name": "B",
+      "shape": [
+        "K",
+        "N"
+      ],
+      "dtypes": [
+        "fp16",
+        "bf16",
+        "fp32"
+      ],
+      "layouts": [
+        "row_major",
+        "column_major",
+        "strided"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "C",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "fp16",
+        "bf16",
+        "fp32"
+      ],
+      "layouts": [
+        "row_major"
+      ]
+    }
+  ],
+  "attributes": {
+    "transpose_a": false,
+    "transpose_b": false
+  },
+  "semantics": "C[m,n] = sum_k A[m,k] * B[k,n].",
+  "shape_rules": [
+    "A.shape[1] == B.shape[0]",
+    "C.shape == [A.shape[0], B.shape[1]]"
+  ],
+  "dtype_rules": [
+    "fp16/bf16 inputs should accumulate in fp32 unless tensor core path specifies a safe alternative"
+  ],
+  "layout_rules": [
+    "strides must be explicit when non-contiguous input support is required"
+  ],
+  "aliasing": {
+    "output_may_alias_input": false
+  },
+  "gradient": {
+    "required": false
+  },
+  "tolerance": {
+    "fp32": {
+      "atol": 0.0001,
+      "rtol": 0.0001
+    },
+    "fp16": {
+      "atol": 0.01,
+      "rtol": 0.01
+    },
+    "bf16": {
+      "atol": 0.02,
+      "rtol": 0.02
+    }
+  },
+  "allowed_composition": {
+    "library_calls_inside_candidate": false,
+    "framework_fallback": false
+  },
+  "test_matrix": {
+    "shapes": [
+      [
+        16,
+        16,
+        16
+      ],
+      [
+        128,
+        128,
+        64
+      ],
+      [
+        257,
+        263,
+        127
+      ],
+      [
+        4096,
+        4096,
+        4096
+      ]
+    ],
+    "layouts": [
+      "contiguous"
+    ],
+    "values": [
+      "normal",
+      "zeros",
+      "large_small_mix"
+    ]
+  },
+  "provenance": {
+    "source": "seed_contract"
+  }
+}

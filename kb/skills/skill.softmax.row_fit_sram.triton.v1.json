@@ -1,0 +1,59 @@
+{
+  "record_id": "skill.softmax.row_fit_sram.triton.v1",
+  "record_type": "optimization_skill",
+  "stage": [
+    "generation",
+    "perf"
+  ],
+  "summary": "Fuse row-wise softmax into one Triton program when one row fits in SRAM.",
+  "trigger": {
+    "operator_family": "softmax",
+    "symptoms": [
+      "memory_bound",
+      "multiple_passes_over_row"
+    ],
+    "shape_bucket": "N_fits_block"
+  },
+  "guards": {
+    "backends": [
+      "triton"
+    ],
+    "dtypes": [
+      "fp16",
+      "bf16",
+      "fp32"
+    ],
+    "requires": [
+      "N fits in block SRAM budget"
+    ]
+  },
+  "invalid_when": [
+    "N too large for one program",
+    "requires exact fp64 semantics",
+    "non-contiguous stride not implemented"
+  ],
+  "action": {
+    "edit": "Use tl.max, subtract max, tl.exp, tl.sum, divide, and one masked store in a single row kernel.",
+    "knobs": [
+      "BLOCK_N power-of-two >= N",
+      "num_warps by BLOCK_N"
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "materials/raw/triton/02-fused-softmax.py"
+    ],
+    "measurement": "not yet measured on local H20"
+  },
+  "lineage": {
+    "source": "Triton tutorial seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "softmax",
+    "triton",
+    "fusion",
+    "memory-bound"
+  ]
+}

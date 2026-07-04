@@ -1,0 +1,67 @@
+{
+  "materials": [
+    {
+      "id": "triton_vector_add",
+      "url": "https://raw.githubusercontent.com/triton-lang/triton/main/python/tutorials/01-vector-add.py",
+      "target_path": "materials/raw/triton/01-vector-add.py",
+      "license_hint": "MIT-style; verify upstream",
+      "purpose": "Triton launch and vector add basics"
+    },
+    {
+      "id": "triton_fused_softmax",
+      "url": "https://raw.githubusercontent.com/triton-lang/triton/main/python/tutorials/02-fused-softmax.py",
+      "target_path": "materials/raw/triton/02-fused-softmax.py",
+      "license_hint": "MIT-style; verify upstream",
+      "purpose": "Fused softmax template"
+    },
+    {
+      "id": "triton_matmul",
+      "url": "https://raw.githubusercontent.com/triton-lang/triton/main/python/tutorials/03-matrix-multiplication.py",
+      "target_path": "materials/raw/triton/03-matrix-multiplication.py",
+      "license_hint": "MIT-style; verify upstream",
+      "purpose": "Blocked matmul and autotune"
+    },
+    {
+      "id": "triton_layer_norm",
+      "url": "https://raw.githubusercontent.com/triton-lang/triton/main/python/tutorials/05-layer-norm.py",
+      "target_path": "materials/raw/triton/05-layer-norm.py",
+      "license_hint": "MIT-style; verify upstream",
+      "purpose": "LayerNorm kernel pattern"
+    },
+    {
+      "id": "cutlass_cute_layout",
+      "url": "https://raw.githubusercontent.com/NVIDIA/cutlass/main/media/docs/cpp/cute/01_layout.md",
+      "target_path": "materials/raw/cutlass/cutlass_cute_01_layout.md",
+      "license_hint": "BSD-3-Clause; verify upstream",
+      "purpose": "CuTe layout concepts"
+    },
+    {
+      "id": "cuda_samples_vector_add",
+      "url": "https://raw.githubusercontent.com/NVIDIA/cuda-samples/master/Samples/0_Introduction/vectorAdd/vectorAdd.cu",
+      "target_path": "materials/raw/cuda-samples/vectorAdd.cu",
+      "license_hint": "BSD-style NVIDIA sample license; verify upstream",
+      "purpose": "CUDA smoke sample"
+    },
+    {
+      "id": "ascend_opgen_readme",
+      "url": "https://raw.githubusercontent.com/Just-it/AscendOpGenAgent/main/README.md",
+      "target_path": "materials/raw/ascend/AscendOpGenAgent_README.md",
+      "license_hint": "Apache-2.0",
+      "purpose": "Ascend agent workflow reference"
+    },
+    {
+      "id": "autosci_readme",
+      "url": "https://raw.githubusercontent.com/skyllwt/AutoSci/main/README.md",
+      "target_path": "materials/raw/agents/AutoSci_README.md",
+      "license_hint": "verify upstream",
+      "purpose": "Memory-centric agent organization reference"
+    },
+    {
+      "id": "open_code_review_readme",
+      "url": "https://raw.githubusercontent.com/alibaba/open-code-review/main/README.md",
+      "target_path": "materials/raw/agents/open-code-review_README.md",
+      "license_hint": "verify upstream",
+      "purpose": "Agentic code review workflow reference"
+    }
+  ]
+}

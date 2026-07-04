@@ -1,0 +1,47 @@
+{
+  "record_id": "failure.numerics.fp16_accumulation.v1",
+  "record_type": "failure_signature",
+  "stage": [
+    "correctness"
+  ],
+  "summary": "fp16/bf16 reductions fail tolerance because accumulation precision is too low.",
+  "trigger": {
+    "error_classes": [
+      "numerical_mismatch"
+    ],
+    "symptoms": [
+      "large_relative_error",
+      "error_grows_with_N"
+    ]
+  },
+  "guards": {
+    "operator_families": [
+      "softmax",
+      "layernorm",
+      "reduction",
+      "matmul"
+    ],
+    "dtypes": [
+      "fp16",
+      "bf16"
+    ]
+  },
+  "invalid_when": [
+    "OpSpec explicitly allows lower precision approximate accumulation"
+  ],
+  "action": {
+    "fix": "Accumulate in fp32 and cast output at the end. Compare against dtype-specific tolerance."
+  },
+  "evidence": {
+    "status": "seed"
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "numerics",
+    "fp16",
+    "bf16"
+  ]
+}

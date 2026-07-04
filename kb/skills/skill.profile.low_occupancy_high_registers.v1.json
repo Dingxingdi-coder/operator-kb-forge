@@ -1,0 +1,51 @@
+{
+  "record_id": "skill.profile.low_occupancy_high_registers.v1",
+  "record_type": "optimization_skill",
+  "stage": [
+    "perf"
+  ],
+  "summary": "When profile shows low occupancy and high register pressure, reduce tile size or unrolling before changing algorithm semantics.",
+  "trigger": {
+    "symptoms": [
+      "low_occupancy",
+      "high_registers",
+      "spill_local_memory"
+    ]
+  },
+  "guards": {
+    "backends": [
+      "cuda",
+      "triton",
+      "hip"
+    ],
+    "requires_profile": true
+  },
+  "invalid_when": [
+    "kernel is intentionally persistent and latency-bound",
+    "occupancy is low but tensor core utilization is already near target"
+  ],
+  "action": {
+    "edit": "Try smaller tile sizes, fewer accumulators, lower num_warps, less unrolling, or split computation into stages.",
+    "knobs": [
+      "BLOCK_SIZE_*",
+      "num_warps",
+      "num_stages",
+      "unroll"
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "Nsight Compute profile practice"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "profile",
+    "occupancy",
+    "registers"
+  ]
+}

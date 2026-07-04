@@ -1,0 +1,42 @@
+{
+  "record_id": "failure.cuda.framework_fallback_cheat.v1",
+  "record_type": "failure_signature",
+  "stage": [
+    "correctness",
+    "writeback"
+  ],
+  "summary": "Candidate passes by calling framework or vendor library instead of running the custom kernel.",
+  "trigger": {
+    "error_classes": [
+      "anti_cheating"
+    ],
+    "message_patterns": [
+      "torch.",
+      "aten::",
+      "cublas",
+      "cudnn",
+      "acl",
+      "CANN"
+    ]
+  },
+  "guards": {
+    "allowed_when": "OpSpec.allowed_composition.library_calls_inside_candidate == true"
+  },
+  "invalid_when": [
+    "the OpSpec explicitly allows library composition"
+  ],
+  "action": {
+    "fix": "Reject candidate or mark as library-composition baseline. Do not rank as generated custom kernel."
+  },
+  "evidence": {
+    "status": "seed"
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "anti-cheating",
+    "fallback"
+  ]
+}

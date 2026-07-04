@@ -1,0 +1,52 @@
+{
+  "generation": {
+    "record_types": [
+      "contract",
+      "constraint",
+      "template",
+      "optimization_skill"
+    ],
+    "max_records": 8
+  },
+  "compile": {
+    "record_types": [
+      "constraint",
+      "failure_signature",
+      "template"
+    ],
+    "max_records": 8
+  },
+  "correctness": {
+    "record_types": [
+      "contract",
+      "failure_signature",
+      "optimization_skill"
+    ],
+    "max_records": 8
+  },
+  "perf": {
+    "record_types": [
+      "optimization_skill",
+      "profile_record",
+      "trajectory_record",
+      "stop_capsule"
+    ],
+    "max_records": 10
+  },
+  "autotune": {
+    "record_types": [
+      "optimization_skill",
+      "profile_record",
+      "trajectory_record",
+      "stop_capsule"
+    ],
+    "max_records": 10
+  },
+  "writeback": {
+    "record_types": [
+      "constraint",
+      "stop_capsule"
+    ],
+    "max_records": 5
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "record_id": "constraint.ascend.generic.seed.v1",
+  "record_type": "constraint",
+  "stage": [
+    "generation",
+    "compile",
+    "perf",
+    "autotune"
+  ],
+  "summary": "Seed constraints for AscendC and Triton-Ascend backends.",
+  "trigger": {
+    "backends": [
+      "ascendc",
+      "triton-ascend"
+    ],
+    "vendor": "huawei"
+  },
+  "guards": {
+    "requires_cann_version": true,
+    "requires_arch": true
+  },
+  "invalid_when": [
+    "CANN version missing",
+    "host tiling and device kernel assumptions not recorded"
+  ],
+  "action": {
+    "rules": [
+      "Separate host tiling from device kernel knowledge.",
+      "Record UB/L1/L0 and alignment constraints when known.",
+      "Use msProf-derived evidence for performance claims."
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "AscendOpGenAgent README",
+      "project research"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "ascend",
+    "npu",
+    "triton-ascend",
+    "ascendc"
+  ]
+}

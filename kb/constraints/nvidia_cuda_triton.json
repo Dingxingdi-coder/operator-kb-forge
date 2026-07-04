@@ -1,0 +1,52 @@
+{
+  "record_id": "constraint.nvidia.cuda.triton.seed.v1",
+  "record_type": "constraint",
+  "stage": [
+    "generation",
+    "compile",
+    "perf",
+    "autotune"
+  ],
+  "summary": "Seed constraints for CUDA/Triton kernels on NVIDIA GPUs. Treat H20 details as target-probed data.",
+  "trigger": {
+    "backends": [
+      "cuda",
+      "triton"
+    ],
+    "vendor": "nvidia"
+  },
+  "guards": {
+    "requires_target_fingerprint": true,
+    "do_not_assume_h20_specs_without_probe": true
+  },
+  "invalid_when": [
+    "target fingerprint missing for performance reuse",
+    "toolchain version differs from measured record"
+  ],
+  "action": {
+    "rules": [
+      "Use masks for tail elements.",
+      "Record CUDA driver/runtime, compiler, Triton, and profiler versions.",
+      "Do not reuse tile sizes across GPUs without measurement.",
+      "Prefer Triton for first H20 experiments unless the task requires raw CUDA or CuTe."
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "CUDA Samples",
+      "Triton tutorials",
+      "Nsight Compute docs"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "nvidia",
+    "cuda",
+    "triton",
+    "h20"
+  ]
+}

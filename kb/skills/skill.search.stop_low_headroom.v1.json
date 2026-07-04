@@ -1,0 +1,42 @@
+{
+  "record_id": "skill.search.stop_low_headroom.v1",
+  "record_type": "stop_capsule",
+  "stage": [
+    "perf",
+    "autotune"
+  ],
+  "summary": "Stop or reduce search when measured speed is near the configured roofline or baseline headroom is small.",
+  "trigger": {
+    "symptoms": [
+      "near_roofline",
+      "diminishing_returns"
+    ],
+    "min_failed_attempts": 5
+  },
+  "guards": {
+    "requires_benchmark": true,
+    "requires_profile": true
+  },
+  "invalid_when": [
+    "profile bottleneck changed after last edit",
+    "new algorithm family not tried and headroom remains high"
+  ],
+  "action": {
+    "edit": "Stop local patching; either accept candidate or branch to a new algorithm family with explicit budget."
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "search budget control design"
+    ]
+  },
+  "lineage": {
+    "source": "manual_seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "stop",
+    "budget",
+    "search"
+  ]
+}

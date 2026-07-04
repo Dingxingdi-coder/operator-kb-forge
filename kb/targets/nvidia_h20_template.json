@@ -1,0 +1,28 @@
+{
+  "target_id": "target.nvidia.h20.template",
+  "vendor": "nvidia",
+  "backend": "cuda_or_triton",
+  "chip": "H20",
+  "arch": "NEEDS_PROBE",
+  "device_query": {
+    "gpu_name": "H20",
+    "uuid": "NEEDS_PROBE",
+    "memory_total": "NEEDS_PROBE",
+    "compute_capability": "NEEDS_PROBE"
+  },
+  "toolchain": {
+    "driver": "NEEDS_PROBE",
+    "cuda_runtime": "NEEDS_PROBE",
+    "nvcc": "NEEDS_PROBE",
+    "triton": "NEEDS_PROBE",
+    "nsight_compute": "NEEDS_PROBE"
+  },
+  "measurement": {
+    "clock_mode": "NEEDS_RECORDING",
+    "power_limit": "NEEDS_RECORDING",
+    "exclusive_device": true,
+    "warmup": 50,
+    "repeats": 100
+  },
+  "notes": "Template only. Run scripts/collect_target_fingerprint.py on the actual H20 system before reusing performance records."
+}

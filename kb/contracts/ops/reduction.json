@@ -1,0 +1,106 @@
+{
+  "op_id": "op.reduction.summax.v1",
+  "operator_family": "reduction",
+  "version": "1.0.0",
+  "description": "Generic reduction contract for sum, max, and argmax-style kernels.",
+  "inputs": [
+    {
+      "name": "x",
+      "shape": [
+        "M",
+        "N"
+      ],
+      "dtypes": [
+        "fp32",
+        "fp16",
+        "bf16",
+        "int32"
+      ],
+      "layouts": [
+        "contiguous",
+        "strided"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "y",
+      "shape": [
+        "M"
+      ],
+      "dtypes": [
+        "op_dependent"
+      ],
+      "layouts": [
+        "contiguous"
+      ]
+    }
+  ],
+  "attributes": {
+    "axis": -1,
+    "reduction": "sum|max|argmax"
+  },
+  "semantics": "Reduce x over the last dimension according to the selected reduction.",
+  "shape_rules": [
+    "output shape is input shape with reduced axis removed"
+  ],
+  "dtype_rules": [
+    "sum accumulates in fp32 for fp16/bf16 unless overridden",
+    "argmax returns index dtype"
+  ],
+  "layout_rules": [
+    "mask tail elements exactly once"
+  ],
+  "aliasing": {
+    "output_may_alias_input": false
+  },
+  "gradient": {
+    "required": false
+  },
+  "tolerance": {
+    "fp32": {
+      "atol": 1e-05,
+      "rtol": 1e-05
+    },
+    "fp16": {
+      "atol": 0.01,
+      "rtol": 0.01
+    },
+    "bf16": {
+      "atol": 0.02,
+      "rtol": 0.02
+    }
+  },
+  "allowed_composition": {
+    "library_calls_inside_candidate": false,
+    "framework_fallback": false
+  },
+  "test_matrix": {
+    "shapes": [
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        257
+      ],
+      [
+        31,
+        1025
+      ],
+      [
+        4096,
+        4096
+      ]
+    ],
+    "edge_shapes": [
+      "prime N",
+      "N = power_of_two - 1",
+      "N = power_of_two + 1"
+    ]
+  },
+  "provenance": {
+    "source": "seed_contract"
+  }
+}

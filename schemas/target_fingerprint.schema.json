@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TargetFingerprint",
+  "type": "object",
+  "required": [
+    "target_id",
+    "vendor",
+    "backend",
+    "chip",
+    "toolchain",
+    "measurement"
+  ],
+  "properties": {
+    "target_id": {
+      "type": "string"
+    },
+    "vendor": {
+      "type": "string"
+    },
+    "backend": {
+      "type": "string"
+    },
+    "chip": {
+      "type": "string"
+    },
+    "arch": {
+      "type": "string"
+    },
+    "device_query": {
+      "type": "object"
+    },
+    "toolchain": {
+      "type": "object"
+    },
+    "measurement": {
+      "type": "object"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

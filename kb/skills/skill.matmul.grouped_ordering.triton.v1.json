@@ -1,0 +1,60 @@
+{
+  "record_id": "skill.matmul.grouped_ordering.triton.v1",
+  "record_type": "optimization_skill",
+  "stage": [
+    "generation",
+    "perf",
+    "autotune"
+  ],
+  "summary": "Use grouped program ordering to improve L2 locality in block matmul.",
+  "trigger": {
+    "operator_family": "matmul",
+    "symptoms": [
+      "low_l2_hit_rate",
+      "memory_traffic_high"
+    ],
+    "shape_bucket": "large_MN"
+  },
+  "guards": {
+    "backends": [
+      "triton"
+    ],
+    "dtypes": [
+      "fp16",
+      "bf16",
+      "fp32"
+    ]
+  },
+  "invalid_when": [
+    "very small matrices where launch overhead dominates",
+    "layout makes grouped order illegal"
+  ],
+  "action": {
+    "edit": "Map pid to grouped M blocks before N to improve reuse of B tiles.",
+    "knobs": [
+      "GROUP_SIZE_M",
+      "BLOCK_SIZE_M",
+      "BLOCK_SIZE_N",
+      "BLOCK_SIZE_K",
+      "num_warps",
+      "num_stages"
+    ]
+  },
+  "evidence": {
+    "status": "seed",
+    "source_refs": [
+      "materials/raw/triton/03-matrix-multiplication.py"
+    ],
+    "measurement": "not yet measured on local H20"
+  },
+  "lineage": {
+    "source": "Triton tutorial seed",
+    "promotion_state": "registry"
+  },
+  "tags": [
+    "matmul",
+    "triton",
+    "l2",
+    "autotune"
+  ]
+}

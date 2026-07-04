@@ -1,0 +1,13 @@
+{
+  "metrics": {
+    "operator_family": "softmax",
+    "dram_utilization_pct": 82,
+    "sm_utilization_pct": 41,
+    "global_load_efficiency_pct": 94,
+    "global_store_efficiency_pct": 91,
+    "occupancy_pct": 56,
+    "registers_per_thread": 48,
+    "shared_bank_conflicts": 0,
+    "tensor_core_utilization_pct": 0
+  }
+}

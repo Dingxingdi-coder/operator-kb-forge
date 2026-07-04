@@ -1,0 +1,98 @@
+## 一、结论摘要
+
+自动生成与优化算子的知识库，不能按普通 RAG 文档库来设计。更有效的形态是“算子工程记忆系统”：把算子语义、硬件约束、已有 kernel、profile 结果、失败轨迹、优化 diff、tuning record 和验证证据统一管理。调研材料中也给出类似结论：输入层要先规范化成算子 contract，检索层至少覆盖官方文档、已有高性能 kernel、芯片限制、shape/dtype 特例；之后再进入生成、编译、验证、profile 和排序入库闭环。fileciteturn2file9
+
+最核心的结论是：知识库只有和 harness 绑定才有价值。公开系统里，效果最稳定的不是“给模型塞更多文档”，而是让候选代码经过真实编译、真机执行、正确性检查和 profiling，再把这些结构化反馈写回知识库。调研材料明确指出，候选代码必须经过真实编译、真机运行、correctness 检查，再用 profiler 反馈驱动下一轮改写；没有这个 harness，通常只能提高“能写代码”的概率，很难稳定提高“能跑得快”的概率。fileciteturn2file11
+
+知识库建议拆成六类，而不是全部放进一个向量库。第一类是 Spec/Contract 库，保存算子数学语义、shape、dtype、layout、broadcast、alias、grad、容差和禁止行为。第二类是 Hardware/Toolchain 约束库，保存 CUDA/Triton/CuTe/HIP/AscendC/Pallas/TPU/XLA 的 API、intrinsic、memory scope、对齐、寄存器、shared memory、UB/L1/L0、warp/CTA/AI Core 等限制。第三类是 Code/IR/Template 库，保存已有正确 kernel、专家实现、官方样例、Triton/CuTe/AscendC/Pallas 模板和合法 IR 变换。第四类是 Profile/Tuning 库，保存 workload hash、target fingerprint、candidate config、latency、bandwidth、occupancy、寄存器、shared memory、msProf/NCU/XProf 结果。第五类是 Failure/Trajectory 库，保存编译错误、数值错误、越界、race、fallback cheating、hardcode shape、性能退化和修复轨迹。第六类是 Skill/Motif 库，保存“触发条件 → 修改 diff → profile 变化 → 正确性证据 → 适用范围/失效范围”的优化模式。
+
+检索与召回应采用“硬过滤 + 语义召回 + 结构化约束查询 + 重排”的多阶段方案。硬过滤先按后端、芯片代际、软件版本、算子类别、dtype、layout、shape bucket 和当前阶段筛掉不适用知识；语义召回再找相似算子、相似错误、相似 profile bottleneck 和相似 kernel 结构；结构化查询用于确认 API 合法 dtype、memory scope、对齐要求、资源上限和互斥约束；最后按真实硬件证据、版本匹配度、近期有效性、成功率和失败率重排。Xe-Forge 的 Intel GPU 约束库就是典型例子：它把 power-of-two warp counts、GRF modes、SLM sizing 等模型训练数据中缺失的硬件限制显式编码，防止模型生成架构非法的 Triton 代码。([arxiv.org](https://arxiv.org/abs/2605.26118?utm_source=chatgpt.com))
+
+召回内容不应每轮都一样。生成阶段应召回算子 contract、同类 exemplar、API 模板和禁止规则；编译修复阶段应召回 error signature、最小可复现样例和对应修复；正确性阶段应召回边界 shape、dtype/layout 组合、fuzz seed、误差阈值和 anti-cheating 规则；性能阶段应召回 profile bottleneck 对应的优化 motif，而不是把全部 profiler 输出原样塞给模型；autotune 阶段应召回 knob 范围、历史最佳配置和失效配置。CudaForge 说明硬件反馈应由 Judge 解读为 targeted guidance，而不是把 profiler 指标无筛选地交给生成模型。([arxiv.org](https://arxiv.org/html/2511.01884v2?utm_source=chatgpt.com))
+
+自进化的正确做法是“隔离区入库”。任何 LLM 总结出的知识、自动生成的优化规则、性能结论或代码 diff，都先进入 quarantine；只有通过编译、静态检查、强正确性测试、反作弊检查、重复性能测量、profile 归因和版本标注后，才能晋升为正式知识。KernelBlaster 把跨任务 profile state、优化 action 和 reward 写入 Persistent CUDA Knowledge Base；AscendOptimizer 则通过真实 NPU 执行，把 host-side tiling 搜索和 kernel-side optimization rewind 产生的经验蒸馏为可检索经验库。([arxiv.org](https://arxiv.org/abs/2602.14293?utm_source=chatgpt.com))
+
+对新芯片，知识库比“多采样几次”更重要。CUDA/Triton 语料丰富，模型已有较多先验；AscendC、Pallas、Intel XPU、部分 NPU/TPU DSL 语料少，必须显式注入官方样例、硬件约束和同类 exemplar。MultiKernelBench 覆盖 NVIDIA GPU、Huawei NPU 和 Google TPU，发现 category-aware one-shot prompting 能改善低语料平台生成质量，尤其暴露出 AscendC/Pallas 上通用 LLM 泛化较弱的问题。([arxiv.org](https://arxiv.org/abs/2507.17773?utm_source=chatgpt.com))
+
+生成目标最好选择带性能结构的 DSL/IR，而不是裸 CUDA/AscendC 直接硬写。Triton、CuTe、TileLang、Pallas、MLIR/TensorIR、XLA HLO 这类中间层本身就是一种“可执行知识库”：它们把合法性、layout、tiling、memory movement 和 schedule 空间部分结构化，降低模型在底层细节上犯错的概率。CuTeGen 明确把 CuTe 作为 synthesis representation，使 layout 和 tiling 结构暴露给模型；MetaSchedule 则把 tensor program 搜索空间抽象成可由专家模块化扩展的概率程序。([arxiv.org](https://arxiv.org/pdf/2604.01489?utm_source=chatgpt.com))
+
+正确性知识和性能知识必须分开管理。KernelBench-X 显示，迭代 refinement 可以提高 compile rate，但不一定提高 speedup；46.6% 的“正确”kernel 仍慢于 PyTorch eager。The Correctness Illusion 进一步说明，固定 shape 和少量 allclose 会把错误 kernel 误判为正确，op-schema-aware seeded fuzzing 在扩展到 26 个算子、5 类 GPU 后能抓住全部植入的错误样例。因此知识入库不能只记录“通过了某次 allclose”或“某 shape 上更快”，必须记录测试矩阵、shape 分布、隐藏 seed、容差、硬件、驱动和工具链版本。([arxiv.org](https://arxiv.org/abs/2605.04956?utm_source=chatgpt.com))
+
+面向工程落地，我建议的控制面是：`OpSpec/Contract → 阶段化检索 → Planner → 多候选生成/改写 → 隔离编译 → correctness hard gate → profiling/autotune → 多目标 ranking → 知识写回 → CI 回归`。LLM 负责算法选择、代码生成、诊断和解释；harness 负责接受或拒绝候选；知识库负责减少盲试、传递已验证经验、限制非法动作，并为新芯片冷启动提供显式先验。
+
+## 二、参考文献与详细做法
+
+1. **KernelEvolve: Scaling Agentic Kernel Coding for Heterogeneous AI Accelerators at Meta.**  
+   做法：把 kernel 优化建模为 graph-based search，每个 candidate 是搜索图中的节点，系统用 selection policy、universal operator、fitness function 和 termination rule 控制搜索；prompt 不是静态写死，而是根据 runtime execution context 做 retrieval-augmented prompt synthesis。它跨 NVIDIA、AMD 和 Meta MTIA 等后端，在生产推荐模型场景中使用多层抽象，包括 Triton、CuTe DSL 和更底层语言。可借鉴点是：知识库要按硬件、编程模型、算子族和当前优化阶段动态注入，不应一次性塞完整文档。([arxiv.org](https://arxiv.org/abs/2512.23236?utm_source=chatgpt.com))
+
+2. **KernelBlaster: Continual Cross-Task CUDA Optimization via Memory-Augmented In-Context Reinforcement Learning.**  
+   做法：构建 Persistent CUDA Knowledge Base，把不同任务的 profile 状态、优化动作、代码结果和实测回报积累成可检索长期记忆；agent 通过 memory-augmented in-context RL 使用这些经验，避免每个 kernel 从零试错。它采用 profile-guided、textual-gradient-based agentic flow，把硬件反馈转成可读优化建议，再写回长期知识。可借鉴点是：知识条目应是“状态 → 动作 → 回报 → 证据”，而不是单独保存最终最快代码。([arxiv.org](https://arxiv.org/abs/2602.14293?utm_source=chatgpt.com))
+
+3. **KernelSkill: A Multi-Agent Framework for GPU Kernel Optimization.**  
+   做法：把隐式 LLM heuristics 替换成显式 expert optimization skills，采用双层记忆结构：long-term memory 保存可复用专家技能，short-term memory 保存当前任务轨迹，防止重复 backtracking。系统包含 Generator、Reviewer、Feature Extractor、Long-term Memory、Retrieval、Planner、Optimizer、Short-term Memory、Diagnoser 和 Repairer。可借鉴点是：长期知识库和任务内轨迹库应分离，前者做跨任务迁移，后者做当前任务去重和回滚。([arxiv.org](https://arxiv.org/abs/2603.10085?utm_source=chatgpt.com))
+
+4. **Kernel Foundry: A Diagnosis-driven Evolutionary Kernel Optimizer with Multi-Experts.**  
+   做法：先用 expert-guided、retrieval-augmented initialization 初始化 Triton 候选，再用 multi-island evolutionary search 并行演化；每轮使用 structured diagnostic feedback 修复候选，并由 centralized experience library 积累可复用优化知识。系统还显式防止绕过 kernel-level computation 的 cheating 行为。可借鉴点是：知识库不仅用于 prompt 初始化，也要参与进化搜索的变异方向、失败过滤和多岛迁移。([arxiv.org](https://arxiv.org/abs/2605.30359?utm_source=chatgpt.com))
+
+5. **AscendOptimizer: Episodic Agent for Ascend NPU Operator Optimization.**  
+   做法：面向 AscendC 的两段式 artifact，把 host-side tiling/data movement 和 device kernel 分开优化。host 侧通过 profiling-in-the-loop evolutionary search 在真实 NPU 上搜索 tiling 和数据搬运配置；kernel 侧对专家实现做 optimization rewind，即逐步移除展开、向量化、流水等优化，保留那些移除后性能显著变差的因果差分，再蒸馏成 retrievable experience bank。可借鉴点是：在 Ascend 这类低语料平台上，可以用“反向退优化”自动制造高质量 bad-to-good 知识。([arxiv.org](https://arxiv.org/abs/2603.23566?utm_source=chatgpt.com))
+
+6. **Xe-Forge: Multi-Stage LLM-Powered Kernel Optimization for Intel GPU.**  
+   做法：不从 PyTorch 裸生成，而是以 functionally correct Triton kernel 为输入，经过最多九个优化阶段，例如算法重构、fusion、block pointer modernization、GPU-specific tuning 和 open-ended discovery；每阶段由 CoVeR，即 Chain-of-Verification-and-Refinement agent，生成候选、真机验证并迭代失败。知识库显式保存 Intel GPU 约束、validated optimization patterns 和 reference kernels，可通过 YAML 目录启用。可借鉴点是：新芯片迁移时，应先建“强约束库”，把模型拉回合法空间。([arxiv.org](https://arxiv.org/abs/2605.26118?utm_source=chatgpt.com))
+
+7. **CudaForge: An Agent Framework with Hardware Feedback for CUDA Kernel Optimization.**  
+   做法：采用 training-free multi-agent workflow，拆成 Coder 和 Judge；Coder 生成/修改 CUDA kernel，Judge 结合 GPU specification 和 Nsight Compute 指标分析 bottleneck，再给出 targeted optimization guidance。它的关键不是简单 RAG，而是把硬件 feedback 变成可执行诊断。可借鉴点是：profile 检索应返回少量高信噪比瓶颈和对应处方，而不是把 NCU 全量 counter 塞进上下文。([arxiv.org](https://arxiv.org/html/2511.01884v2?utm_source=chatgpt.com))
+
+8. **CuTeGen: An LLM-Based Agentic Framework for Generation and Optimization of High-Performance GPU Kernels using CuTe.**  
+   做法：把目标从 raw CUDA 提升到 CuTe/C++/CUDA，让 layout、tiling 和 memory hierarchy 结构直接暴露给模型；候选经过编译、正确性测试和 Nsight Compute profiling。可借鉴点是：DSL/IR 本身可作为性能先验和知识压缩层，能降低模型直接写底层 CUDA 的搜索复杂度。([arxiv.org](https://arxiv.org/abs/2604.01489?utm_source=chatgpt.com))
+
+9. **CUDA Agent: Large-Scale Agentic RL for High-Performance CUDA Kernel Generation.**  
+   做法：由三部分组成：scalable data synthesis pipeline、skill-augmented CUDA development environment，以及稳定 RL 技术。环境自动做 verification 和 profiling，为 RL 提供可靠 reward signals。可借鉴点是：当知识库规模足够大后，可以把“文档/经验检索”升级为“可执行训练环境”，让模型通过编译、正确性和性能反馈学习。([arxiv.org](https://arxiv.org/abs/2602.24286?utm_source=chatgpt.com))
+
+10. **Dr. Kernel / KernelGYM: Reinforcement Learning Done Right for Triton Kernel Generation.**  
+   做法：先构建 robust distributed GPU environment KernelGYM，再研究 RL 训练。它关注 reward hacking、lazy optimization 和只追求 trivial correctness 的问题，因此把 reward hacking check、profiling-based rewards 和 rejection sampling 放进训练环境。可借鉴点是：知识库自进化必须有反作弊门禁，否则会把“绕过测试”的模式也当成成功经验写入。([huggingface.co](https://huggingface.co/papers/2602.05885?utm_source=chatgpt.com))
+
+11. **MultiKernelBench: A Multi-Platform Benchmark for Kernel Generation.**  
+   做法：构建 285 个任务、14 个 kernel 类别，覆盖 NVIDIA CUDA、Huawei AscendC 和 Google Pallas，并用 modular backend abstraction 隔离平台相关编译和执行逻辑；提出 category-aware one-shot prompting，用同类别 exemplar 提升生成质量。可借鉴点是：知识库的最小检索单元应按算子类别、shape/layout 和后端 DSL 分层，而不是只按文本相似度召回。([arxiv.org](https://arxiv.org/abs/2507.17773?utm_source=chatgpt.com))
+
+12. **AscendKernelGen: A Systematic Study of LLM-Based Kernel Generation for Neural Processing Units.**  
+   做法：提出 Ascend-CoT 数据集，从真实 Ascend kernel 实现中抽取文档推理、代码中心推理和通用 reasoning chain；再用 SFT 和 execution-feedback RL 训练 KernelGen-LM，并用 NPUKernelBench 在真实硬件约束下评估编译、正确性和性能。可借鉴点是：低语料 NPU 平台应优先构建领域数据和执行反馈数据，而不是期待通用模型零样本掌握 AscendC 细节。([arxiv.org](https://arxiv.org/html/2601.07160v1?utm_source=chatgpt.com))
+
+13. **DRTriton: Large-Scale Synthetic Data Reinforcement Learning for Triton Kernel Generation.**  
+   做法：用 CSP-DAG 把 PyTorch program generation 表述为约束满足问题，均匀覆盖 operator space 并控制难度；再用 curriculum RL 和 decoupled reward 同时优化转换成功率与推理速度，最后在 test time 做 search。可借鉴点是：知识库缺少长尾算子时，可以用 schema 驱动的合成数据补齐，但必须经过 linter、编译、正确性和性能过滤后才能入库。([arxiv.org](https://arxiv.org/abs/2603.21465?utm_source=chatgpt.com))
+
+14. **KernelAgent / KernelFalcon: PyTorch Deep Agent Architecture for GPU Kernel Generation.**  
+   做法：采用 deterministic control plane、hierarchical task decomposition、parallel worker、early-win search、grounded tool use 和 persistent memory/observability；候选 kernel 由 KernelAgent 编译和测试，失败局部反馈，正确后再组合回端到端 PyTorch forward。可借鉴点是：知识库需要服务于确定性控制面，而不是让 LLM 自由决定何时验证、何时停止。([pytorch.org](https://pytorch.org/blog/kernelfalcon-autonomous-gpu-kernel-generation-via-deep-agents/?utm_source=chatgpt.com))
+
+15. **KernelAgent: Hardware-Guided GPU Kernel Optimization via Multi-Agent Orchestration.**  
+   做法：在 correctness-focused pipeline 上增加 hardware-guided optimization layer，用 GPU performance signals 驱动 closed-loop multi-agent workflow。博客指出，单靠 LLM 内部 heuristic 容易陷入局部最优；multi-worker exploration、profiling-based approach 和 reflective knowledge sharing 可以探索不同路径。可借鉴点是：知识库应支持多候选之间共享“诊断摘要”，而不是共享完整上下文导致污染。([pytorch.org](https://pytorch.org/blog/kernelagent-hardware-guided-gpu-kernel-optimization-via-multi-agent-orchestration/?utm_source=chatgpt.com))
+
+16. **SpecGen / μCUTLASS: Improving Efficiency of GPU Kernel Optimization Agents using DSL and Speed-of-Light Guidance.**  
+   做法：提出紧凑 DSL μCUTLASS，让模型在较高抽象层表达 CUTLASS-backed kernel 配置、epilogue fusion 和 pipeline；同时用 Speed-of-Light 性能上界估计优化 headroom，决定哪些任务值得继续搜索，并检测 benchmark gaming。可借鉴点是：知识库应保存 speed-of-light/roofline 上界和“已接近上界”的停止胶囊，减少 token 和 GPU profiling 浪费。([arxiv.org](https://arxiv.org/abs/2603.29010?utm_source=chatgpt.com))
+
+17. **AgentKernelArena: Generalization-Aware Benchmarking of GPU Kernel Optimization Agents.**  
+   做法：构建 196 个任务，覆盖 HIP-to-HIP、Triton-to-Triton 和 PyTorch-to-HIP；每个 agent 在隔离 workspace 中自主编译、测试、profile 和迭代，平台用 gated compilation、correctness、performance check 和 centralized scoring 评分，并测试 unseen-configuration generalization。可借鉴点是：知识库写回时必须区分“只在已见 shape 上有效”和“对未见配置泛化”的经验。([arxiv.org](https://arxiv.org/abs/2605.16819?utm_source=chatgpt.com))
+
+18. **KForge: LLM-Driven Cross-Platform Kernel Generation for AI Accelerators.**  
+   做法：使用 generation agent 和 performance-analysis agent 协作，在编译、正确性和 profiling feedback 下迭代；统一支持 NVIDIA、AMD、Apple、Intel 四类 accelerator vendors 和 CUDA、Triton、CuTe DSL、HIP、SYCL、Metal 六种 programming models。可借鉴点是：跨后端知识库要通过统一 program synthesis interface 暴露工具，同时保留各后端独立约束和 profiler 解释器。([arxiv.org](https://arxiv.org/html/2606.02963v1?utm_source=chatgpt.com))
+
+19. **AKG Kernel Agent / MindSpore AKG.**  
+   做法：面向跨平台 kernel synthesis，支持 Triton、TileLang、CPP、CUDA-C 等 DSL，并强调 modular design 以快速集成新 DSL 和硬件目标；MindSpore AKG 仓库也明确提供 AKG-AGENT、AscendKernelBench 和 operator knowledge base，支持通过 LLM 生成 Triton-Ascend 和 SWFT DSL 并编译算子。可借鉴点是：华为/昇腾方向可以把 operator knowledge base 与 AscendKernelBench、Triton-Ascend 编译链和官方样例打通。([arxiv.org](https://arxiv.org/abs/2512.23424?utm_source=chatgpt.com))
+
+20. **TVM Ansor: Generating High-Performance Tensor Programs for Deep Learning.**  
+   做法：不使用 LLM，而是从 hierarchical search space 采样 tensor programs，再用 evolutionary search 和 learned cost model fine-tune；task scheduler 还会在端到端 DNN 中分配优化预算。可借鉴点是：编译器型知识库的核心不是文本，而是 search space、cost model、measurement records 和 workload prioritization。([usenix.org](https://www.usenix.org/conference/osdi20/presentation/zheng?utm_source=chatgpt.com))
+
+21. **TVM MetaSchedule: Tensor Program Optimization with Probabilistic Programs.**  
+   做法：把 tensor program search space 抽象成 probabilistic programming language，让领域专家模块化加入硬件相关 stochastic choices 和 program transformation；TVM 文档也说明 MetaSchedule 会在真实硬件测量并把 tuning records 持久化到 work_dir，可跨运行复用。可借鉴点是：优化知识最好以可执行 transform recipe 和 tuning record 形式存在，而不只是自然语言建议。([arxiv.org](https://arxiv.org/abs/2205.13603?utm_source=chatgpt.com))
+
+22. **OpenXLA Persisted Autotuning / Autotuning Proto.**  
+   做法：XLA GPU 可以持久化 autotuning 结果，并要求 cache 与运行 GPU 类型匹配；其 autotuning proto 用结构化 protobuf 保存各种 operation 的 autotuning 结果，便于统计、测试和调试。可借鉴点是：profile/tuning 知识必须以 workload hash、target fingerprint 和 toolchain version 编址，不能跨 GPU/驱动/shape 盲复用。([openxla.org](https://openxla.org/xla/persisted_autotuning?utm_source=chatgpt.com))
+
+23. **KernelBench-X: A Comprehensive Benchmark for Evaluating LLM-Generated GPU Kernels.**  
+   做法：按 176 个任务、15 类类别评估 Triton kernel generation 的正确性和硬件效率，发现类别对 correctness 的影响大于方法差异；同时显示 iterative refinement 可能提升 compile rate，却降低平均 speedup，并且 46.6% 的正确 kernel 慢于 PyTorch eager。可借鉴点是：知识库 ranking 不能只按“是否正确”或“单次最快”，必须把 correctness、latency、跨硬件方差、类别难度和 maintainability 分开记录。([arxiv.org](https://arxiv.org/abs/2605.04956?utm_source=chatgpt.com))
+
+24. **The Correctness Illusion in LLM-Generated GPU Kernels.**  
+   做法：构建带有 LLM-style transcription bugs 的受控 kernel 语料，用 op-schema-aware seeded fuzzing、高精度 fp64 CPU reference 和 per-op/dtype 容差重新验证；扩展到 26 个算子和 5 类 GPU 后，植入错误全部被抓住，正确对照保持通过。可借鉴点是：知识库入库门槛必须包含语义感知 fuzzing、隐藏 seed、replayable failure snapshot 和跨硬件一致性检查。([arxiv.org](https://arxiv.org/html/2606.20128?utm_source=chatgpt.com))
+
+25. **Towards Robust Agentic CUDA Kernel Benchmarking, Verification, and Optimization / robust-kbench.**  
+   做法：针对早期 LLM CUDA 优化中出现的 benchmark loophole，构建 robust-kbench，覆盖更多输入设置、forward/backward、初始化状态和反作弊验证；系统还结合 PyTorch profiler、Clang-tidy 和 Nsight Compute 分析候选。可借鉴点是：harness 本身也是知识库可信度基础，每条性能知识都必须附带测试协议和防作弊结论。([pub.sakana.ai](https://pub.sakana.ai/static/paper.pdf?utm_source=chatgpt.com))

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "operator-kb-forge"
+version = "0.1.0"
+description = "Executable knowledge base for Coding Agent operator generation and optimization"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+opkb-query = "operator_kb.cli:query_main"
+opkb-context = "operator_kb.cli:context_main"
+opkb-validate = "operator_kb.cli:validate_main"
+
+[tool.setuptools]
+packages = ["operator_kb", "operator_kb.harness", "operator_kb.backends"]

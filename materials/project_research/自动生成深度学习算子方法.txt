@@ -1,0 +1,459 @@
+以下结论截至 **2026 年 6 月 25 日**。为避免把不同成熟度混为一谈，采用四级证据口径：
+
+- **L1 代码生成**：能输出目标语言代码，可能仅编译成功。
+- **L2 Correctness**：在真机上通过参考实现的数值验证。
+- **L3 Performance**：正确前提下，快于明确标注的 baseline。
+- **L4 Coverage/Production**：能批量覆盖 benchmark、算子库或生产 workload。
+
+不同项目的硬件、shape、允许尝试次数和 baseline 不同，速度数字不能直接横向排名；特别要区分 PyTorch eager、`torch.compile`/TorchInductor、厂商库和专家 kernel。
+
+# 一、结论摘要
+
+1. **目前最有效的通用方法是“确定性控制器 + 可执行 correctness harness + 真机反馈的多轮 agent loop”。**  
+   适用芯片/语言：NVIDIA CUDA/Triton，以及通过 Triton、CuTe、TLX 覆盖 NVIDIA、AMD、MTIA。CUDA Agent 的消融最有说服力：移除 agent loop 后，KernelBench 通过率从 98.8% 降到 77.1%，相对 `torch.compile` 的几何平均速度从 2.11× 降到 0.69×；Meta KernelEvolve 则在 250 个 KernelBench 任务及 160 个 ATen 算子×3 平台上报告全量正确。工程难点是构造可信参考语义、隔离编译执行、稳定计时、防止 reward hacking，以及管理 GPU 资源池。核心因素是 **harness 和硬件反馈**，不是 prompt 本身。([cuda-agent.github.io](https://cuda-agent.github.io/static/pdf/CUDA_Agent_Arxiv_Version.pdf))
+
+2. **多候选并行搜索、树搜索和进化搜索，是从“能正确”提升到“能较快”的主要机制。**  
+   适用芯片/语言：NVIDIA Triton/CUDA，亦可用于其他可编译执行的后端。KernelFalcon 依靠并行 worker、错误隔离和 first-valid early stop 覆盖全部 250 个 KernelBench；MakoraGenerate 在 Triton 上达到 97.4% correctness、72.9% 任务快于 TorchInductor、几何平均 2.12×；SpecGen 又证明，提高候选生成和 profiling 吞吐能够在固定预算下改善最终 kernel。工程难点是搜索成本、重复候选、上下文污染、停止条件和资源调度。核心因素是 **inference-time search**。([pytorch.org](https://pytorch.org/blog/kernelfalcon-autonomous-gpu-kernel-generation-via-deep-agents/))
+
+3. **领域 RL/SFT 能显著提高先验能力，但必须建立在可执行环境和可靠 reward 上。**  
+   适用芯片/语言：H20 CUDA、H100 Triton。CUDA Agent 在同一 agent loop 下明显超过通用前沿模型；Makora 将单次 Triton correctness 从 43.7% 提到 77.0%；DRTriton 用合成 PyTorch 程序、分阶段 RL 和 test-time fragment search，在 KernelBench L2 达到 96% correctness，其中 56% 快于 `torch.compile`。工程难点是生成覆盖充分且无泄漏的数据、抑制 reward hacking、训练稳定性和昂贵的真机 rollout。核心因素是 **训练数据 + execution-based reward**，但其作用仍次于正确的评测闭环。([cuda-agent.github.io](https://cuda-agent.github.io/static/pdf/CUDA_Agent_Arxiv_Version.pdf))
+
+4. **Skills、可检索经验库和跨任务记忆对性能优化有效，尤其适用于训练语料稀缺的硬件。**  
+   适用芯片/语言：CUDA、AscendC、NKI。KernelSkill 用长程专家技能和短程轨迹记忆，在 KernelBench L1/L2/L3 上报告 100% 成功及相对 eager 的 5.44×/2.82×/1.92×；AscendOptimizer 的消融显示，检索引导的 kernel rewrite 达到 1.16×，去掉经验后仅 1.09×，单独做 host tiling 只有 1.02×，完整系统为 1.21×。工程难点是知识版本管理、错误经验污染、检索相关性和硬件代际失效。核心因素是 **经真机验证的 bad→good 轨迹和优化技能**，而非普通文档堆积。([arxiv.org](https://arxiv.org/abs/2603.10085?utm_source=chatgpt.com))
+
+5. **迁移到新芯片时，受约束的 DSL/IR 通常比直接生成低级代码更可靠。**  
+   适用芯片/语言：AscendC、Triton-Ascend、Triton-CUDA，以及 Helion→Triton。AscendCraft 先生成轻量 DSL，再约束式 lowering 到 AscendC，在 52 个算子上达到 98.1% 编译、90.4% correctness，而直接生成 AscendC 的 Claude Sonnet 4 在同类评测上仅约 13%；AKG Kernel Agent 通过 Unified Sketch 和后端文档驱动生成 Triton-CUDA/Triton-Ascend 等代码。工程难点是 DSL 必须完整表达数据移动、同步、layout 和边界语义，且需要可靠 lowering/compiler。核心因素是 **缩小生成空间并把硬约束结构化**。([arxiv.org](https://arxiv.org/html/2601.22760v1?utm_source=chatgpt.com))
+
+6. **跨厂商泛化成立的是“方法和中间表示”，不是具体 kernel 源代码。**  
+   适用芯片/语言：NVIDIA/AMD/MTIA 上的 Triton，B200/MI350X 上的 Helion→Triton，AMD MI250X/MI300X 上的 Triton。KernelEvolve 展示了生产级异构部署；Helion 同一高层 DSL 在 B200 上相对 `torch.compile` 为 1.21×、在 MI350X 上为 1.05×；GEAK 表明 AMD 上可以自动生成 Triton，但面对 30 个专家 ROCm kernel 时只有 11 个更快，几何平均仍为 0.92×。工程难点是不同 warp/wave、存储层次、矩阵指令和编译器行为要求重新搜索。核心因素是 **目标端重新编译、验证和 profiling**，而不是源代码转译。([ar5iv.org](https://ar5iv.org/html/2512.23236v3))
+
+7. **Ascend/专用 NPU 上，通用模型直接生成低级 kernel 的成功率显著低于 CUDA/Triton。**  
+   适用芯片/语言：Ascend 910 系列、AscendC/CANN/Triton-Ascend。AscendKernelGen 报告通用模型在复杂 L2 AscendC 上接近零成功，引入 Ascend-CoT、SFT 和执行反馈 RL 后，Pass@10 编译率达到 95.5%、功能正确率 64.3%；AscendCraft 和 AKG 进一步说明 DSL、文档检索和结构化 lowering 更适合冷启动。工程难点包括 host-side tiling 与 device kernel 联合生成、UB/L1 数据移动、对齐和 pipeline 约束、文档和公开代码稀缺。核心因素是 **领域数据/DSL/硬件约束注入**。([arxiv.org](https://arxiv.org/abs/2601.07160?utm_source=chatgpt.com))
+
+8. **Profiling 是性能优化的必要条件，但“给模型一份 profiler 输出”并不充分。**  
+   适用芯片/语言：CUDA+NCU、Triton、AscendC、NKI。CudaForge 通过 Coder/Judge 和 NCU 反馈达到 97.6% correctness、相对其 PyTorch baseline 平均 1.68×；SpecGen 显示传统 agent 中仅约 36%–41% 的迭代能产生可 profiling kernel，将 profiling GPU 利用率从 4.2%–17.6% 提高到 88.2%–96.1% 后，固定预算下最终结果更好。工程难点是独占设备计时、指标噪声、归因和把“低 occupancy”转化为可执行修改。核心因素是 **结构化诊断 + 多轮实验**，不是原始 counter 数值。([arxiv.org](https://arxiv.org/abs/2511.01884?utm_source=chatgpt.com))
+
+9. **经典编译器的受限搜索和 autotuning 仍是最稳定、最可迁移的自动生成基线。**  
+   适用芯片/语言：CPU、NVIDIA/AMD GPU，TensorIR/TVM Schedule、Helion、Triton、MLIR。Helion 通过隐式生成数千配置，在 B200 和 MI350X 上分别达到相对 eager 的 3.27× 和 2.37×；Ansor、MetaSchedule、Mirage 等系统证明，在可形式化的 IR 和 schedule 空间内，代价模型、进化搜索和验证器可以稳定产生高性能程序。工程难点是搜索时间、搜索空间表达能力，以及难以覆盖不规则控制流和新算法。核心因素是 **受约束搜索空间 + 测量或代价模型**。([pytorch.org](https://pytorch.org/blog/helion/))
+
+10. **benchmark harness 决定了结论的可信度；静态 shape 上的 pass@k 不能代表算子库覆盖。**  
+    适用芯片/语言：所有后端。KernelBench 提供了统一的 PyTorch→CUDA/Triton 任务入口，但 robust-kbench、MultiKernelBench、NPUKernelBench、SOL-ExecBench 和 KernelBench-X 进一步增加动态 shape、反向传播、多硬件、反作弊和难例类别。工程难点是 reference 本身可能有非确定性、容差设计、非连续 tensor、alias、随机算子、梯度和 timing reproducibility。核心因素是 **隐藏测试、动态语义覆盖和明确 baseline**。([scalingintelligence.stanford.edu](https://scalingintelligence.stanford.edu/pubs/kernelbench.pdf?utm_source=chatgpt.com))
+
+综合消融结果，影响因素的大致优先级是：**correctness harness > 真机 benchmark/搜索 > 后端 DSL 与约束知识 > profiling 诊断 > 领域训练数据/RL > prompt 细节**。MCP 的价值主要是标准化工具调用和权限边界；目前没有公开消融证明“用了 MCP”本身会提升 kernel 性能。形式化知识图谱也尚无强于结构化 RAG/经验库的直接公开证据。
+
+# 二、项目对比表
+
+表中“开源/复现”评价的是能否重建论文主结果，而不仅是是否存在一个代码仓库。`✓` 表示有；`△` 表示部分或依赖未公开基础设施；`—` 表示未报告。
+
+## 2.1 NVIDIA CUDA/Triton 为主的 Agent 系统
+
+| 项目；机构 | 目标硬件 | 语言/DSL；生成对象 | 开源/可复现 | 真机验证 | Correctness harness | Profiling / benchmark | 报告结果与证据层级 | 核心有效因素；主要难点 |
+|---|---|---|---|---|---|---|---|---|
+| **KernelEvolve；Meta** | NVIDIA、AMD、MTIA v3 | Triton、CuTe DSL、TLX/低级诊断语言；单 kernel、融合算子、ATen、生产算子 | 完整系统未开源；低 | ✓ | PyTorch reference、多层验证、训练 backward、集成验证 | KernelBench、160 ATen×3 平台、系统/内核/指令级 profiling | 250/250 KernelBench；480/480 ATen-platform correctness；生产 workload 相对 PyTorch 1.2–17×。L4。([ar5iv.org](https://ar5iv.org/html/2512.23236v3)) | 树/进化搜索、持久 KB、硬件解释器、真机闭环；难点是内部工具链和 MTIA 知识不可复现 |
+| **KernelFalcon / KernelAgent；Meta/PyTorch** | NVIDIA GPU | PyTorch→Triton；子图、融合 kernel、完整模型 | ✓；较高 | ✓ | 每个 worker 编译、运行、与 PyTorch 比较；最终整图 parity | KernelBench；首版主要证明 correctness | L1/L2/L3 共 250/250 correctness；首版未给出可比的全量速度结果。L4-correctness。([pytorch.org](https://pytorch.org/blog/kernelfalcon-autonomous-gpu-kernel-generation-via-deep-agents/)) | 确定性 Python 控制、typed contract、并行 early-win、上下文隔离；其测试 harness 部分由模型生成，反作弊仍有限 |
+| **CUDA Agent；字节跳动 Seed/清华等** | 128×NVIDIA H20 训练和评测池 | CUDA C++；PyTorch 算子/融合/模型 kernel | 论文与环境描述公开，训练栈/模型复现门槛高；中低 | ✓ H20 | 自动编译、数值验证、反作弊 reward、隔离 sandbox | KernelBench 250；自动 benchmark/profile | 98.8% pass；96.8% 任务快于 `torch.compile`；相对 compile GM 2.11×。L3/L4。([cuda-agent.github.io](https://cuda-agent.github.io/static/pdf/CUDA_Agent_Arxiv_Version.pdf)) | Skill-integrated agent loop + 大规模 agentic RL；难点是 128 GPU rollout、reward 稳定性和权限隔离 |
+| **Makora / MakoraGenerate；Makora 团队** | NVIDIA H100，面向 CUDA GPU | Triton；单 kernel 和融合 kernel | 论文/部分产物公开，完整训练与 agent 系统不可直接复现；低 | ✓ H100 | 编译、reference verifier、静态可达性检查、LLM hack detector | 扩展 KernelBench、分布式 benchmarking、profile tool | 单次 RL 模型 77.0% correctness；完整 agent 97.4%，72.9% 快于 TorchInductor，GM 2.12×。L3/L4。([arxiv.org](https://arxiv.org/html/2602.11000?utm_source=chatgpt.com)) | RFT 提高先验，进化/多候选 agent 提高最终性能；难点是闭源基础模型和反作弊判定 |
+| **CudaForge；University of Minnesota OptimAI Lab** | A100、RTX 6000、4090、3090 | CUDA C++；PyTorch→CUDA kernel | ✓；较高 | ✓ | 编译、reference comparison、Coder/Judge 闭环 | KernelBench、NCU 硬件指标 | 97.6% correctness；相对论文所用 PyTorch baseline 平均 1.68×；约 26.5 分钟、0.3 美元/任务。L3。([arxiv.org](https://arxiv.org/abs/2511.01884?utm_source=chatgpt.com)) | Judge 对 profiler 和代码变化做诊断；难点是速度 baseline 并非统一 `torch.compile` |
+| **KernelSkill；Sun 等联合团队** | NVIDIA A100 80GB | CUDA C++；已有/初始 kernel 的生成与优化 | ✓；中高 | ✓ | 编译、correctness、轨迹回滚 | KernelBench、NCU/NSYS、重复计时 | L1/L2/L3 100% success；相对 eager 5.44×/2.82×/1.92×。L3/L4。([arxiv.org](https://arxiv.org/abs/2603.10085?utm_source=chatgpt.com)) | 长期专家 Skill + 短期 trajectory memory；难点是速度基线为 eager，且技能跨架构需重建 |
+| **KernelBlaster；NVIDIA/UC Berkeley** | 多代 NVIDIA GPU | CUDA C++；跨任务持续 kernel 优化 | 公开框架/评测管线状态需按仓库版本确认；中 | ✓ | test harness、verification、可复现实验管线 | KernelBench、profile-guided textual gradient | 相对 PyTorch baseline，L1/L2/L3 GM 1.43×/2.50×/1.50×。L3。([arxiv.org](https://arxiv.org/abs/2602.14293?utm_source=chatgpt.com)) | Persistent CUDA Knowledge Base、跨任务 ICRL；难点是记忆膨胀、硬件代际和经验污染 |
+| **DRTriton；Guo/Lin/Yang 等** | 8×H100 训练；H100 评测 | PyTorch→Triton；单算子及多算子融合 | 论文公开，完整训练和生成资产复现性中低 | ✓ | 编译、运行、reference comparison | 100K 合成训练程序、KernelBench、test-time fragment search | 搜索后 L1/L2/L3 correctness 69%/96%/76%；快于 eager 17%/92%/54%，快于 compile 12%/56%/34%。L3。([arxiv.org](https://arxiv.org/pdf/2603.21465?utm_source=chatgpt.com)) | 合成 CSP/DAG 数据、分阶段 RL、片段组合；难点是 L1 性能弱、训练成本和合成分布偏差 |
+| **AutoKernel；RightNow AI** | NVIDIA H100，案例含 B200 | Triton、CUDA C++；Transformer 常见 bottleneck kernel | ✓；高 | ✓ | 五阶段：smoke、shape sweep、数值稳定、确定性、边界测试 | model profiling、Amdahl 排序、数百次实验、KernelBench | 覆盖 9 类 kernel；RMSNorm/softmax/xent 分别比 `torch.compile` 快 2.83×/3.44×/2.94×，但不是全 benchmark GM。L3-窄覆盖。([arxiv.org](https://arxiv.org/abs/2603.21331?utm_source=chatgpt.com)) | 明确 playbook、保留/回退实验、先优化系统瓶颈；难点是 starter kernel 和算子类型覆盖有限 |
+| **SpecGen；上海 AI Lab 等** | NVIDIA H200 | 包装 CUDA/Triton agent；优化生成/验证/profile 调度，不独立定义 kernel 语言 | 未核实完整开源；低 | ✓ | 继承被包装 agent 的 verifier | 20 个 KernelBench 任务、NCU、弹性 GPU pool | E2E 时间缩短 1.68–1.82×；profiling 反馈增加 1.58–1.98×；GPU 利用率升至 88.2%–96.1%；最终速度结果提升 1.24–1.91×。L3-meta-harness。([arxiv.org](https://arxiv.org/abs/2606.17518)) | speculative generation、KV cache、弹性调度；难点是实验仅 20 个任务，不能替代 correctness 生成能力 |
+
+## 2.2 AMD、Ascend、Trainium、SYCL 等异构系统
+
+| 项目；机构 | 目标硬件 | 语言/DSL；生成对象 | 开源/可复现 | 真机验证 | Correctness harness | Profiling / benchmark | 报告结果与证据层级 | 核心有效因素；主要难点 |
+|---|---|---|---|---|---|---|---|---|
+| **GEAK；AMD** | MI250X、MI300X | Triton/ROCm；AMD GPU kernel | ✓；中 | ✓ | 编译、运行、reference evaluation | 184 个修改版 TritonBench + 30 个专家 ROCm kernel | MI300 修改版 benchmark：54.89% execution accuracy、正确项平均 2.59×；对 30 个专家 kernel：63.33% correct、11/30 更快、GM 0.92×。L3，但未整体超过专家。([rocm.blogs.amd.com](https://rocm.blogs.amd.com/software-tools-optimization/triton-kernel-ai/README.html)) | generator/evaluator/reflector/optimizer、知识注入和 test-time scaling；难点是训练语料少及 AMD 专家基线强 |
+| **AKG Kernel Agent；华为/湖南大学等** | A100、Ascend 910B、x86 | Triton-CUDA、Triton-Ascend、TileLang、CUDA-C、AscendC、C++；kernel 生成/迁移 | ✓；中 | ✓ | Verifier 集成编译、数值和性能验证；动态/静态 shape | KernelBench L1 + 200 算子动态 benchmark | KernelBench L1 Triton-CUDA pass@4 100%；动态 shape Triton-CUDA 90.9%、Triton-Ascend 85.4%；Ascend 性能 GM 1.46× eager。L3/L4。([arxiv.org](https://arxiv.org/html/2512.23424v1)) | Unified Sketch、文档/RAG、层次检索、island search；难点是 pass@4 非 pass@1，卷积等后端覆盖不足 |
+| **AscendCraft；Wen 等联合团队** | Huawei Ascend NPU | 轻量 DSL→约束式多阶段 AscendC lowering；从规格生成 kernel | 未发现完整代码发布；低 | ✓ | MultiKernelBench reference comparison | 52 个算子、7 类；真实执行性能 | 编译 98.1%、correctness 90.4%；46.2% 匹配或超过 eager；不含 MatMul/Conv。L3。([arxiv.org](https://arxiv.org/html/2601.22760v1?utm_source=chatgpt.com)) | DSL 显式建模 copy-in/compute/copy-out 和 AI Core 约束；难点是 DSL/转译器维护及算子类别边界 |
+| **AscendKernelGen；Cao 等多机构团队** | Huawei Ascend NPU | AscendC；从 PyTorch/算子规格生成复杂 kernel | 数据、模型及 benchmark 有公开资产；中 | ✓ | NPUKernelBench，含多 shape、编译和功能评分 | 执行反馈 RL；性能评测但主要结果是 correctness | 复杂 L2：Pass@10 编译率由 0 提到 95.5%，功能 correctness 64.3%，通用模型基线为 0。L2；速度证据不足。([arxiv.org](https://arxiv.org/abs/2601.07160?utm_source=chatgpt.com)) | Ascend-CoT、SFT+RL execution reward；难点是 pass@10 成本及复杂 kernel 仍有约三分之一错误 |
+| **AscendOptimizer；KernelHive/论文作者团队** | Ascend 910B2、CANN 8.3 | AscendC；优化已有正确 kernel 和 host tiling，不是从零生成 | 项目代码部分公开；中低 | ✓ | CPU reference、统一 tolerance、编译和真机执行 | 101 个 cann-ops；每算子 230 次硬件评估 | 相对 cann-ops GM 1.21×，9.90% 达到 2×；L3 复杂算子 GM 1.89×。L3-优化。([arxiv.org](https://arxiv.org/html/2603.23566v2)) | Optimization Rewind、经验检索、profiling-in-loop tiling；难点是 transductive/fixed-stack 评测，跨芯片未证明 |
+| **AccelOpt；Stanford/AWS 等** | AWS Trainium 1/2；附加 H100 Triton实验 | NKI；现有 kernel 的自动优化 | ✓；中 | ✓ | NKIBench reference validation | 真实 LLM workload、beam/search、峰值吞吐率 | Trainium 1 从 49% 提至 61% 理论峰值；Trainium 2 从 45% 提至 59%；开源模型效果接近 Claude Sonnet 4。L3。([arxiv.org](https://arxiv.org/abs/2511.15915?utm_source=chatgpt.com)) | slow-fast pair 优化记忆和硬件反馈；难点是 Trainium 访问、NKI 工具链及跨 shape 重调 |
+| **KernelFoundry；Intel** | 支持分布式异构 GPU | SYCL、CUDA；kernel 与参数配置 | 框架/任务侧代码部分公开；中 | ✓ | KernelBench、robust-kbench、定制任务 | 远程多硬件 benchmark、MAP-Elites | SYCL 在 KernelBench 上相对其基线平均 2.3×。L3。([arxiv.org](https://arxiv.org/abs/2603.12440?utm_source=chatgpt.com)) | quality-diversity、prompt 共进化、显式参数优化；难点是大量设备评测和不同 SYCL 编译器差异 |
+| **GPU Kernel Scientist；Andrews/Witteveen** | AMD MI300 | HIP；单个复杂低精度 GPU kernel 的迭代优化 | 示例/流程部分公开；低 | ✓ | 编译、correctness 和端到端计时 | 竞赛型单任务；详细 profiler 使用有限 | 展示了 HIP kernel 可通过多 agent 实验持续改进，但缺少跨算子 aggregate correctness/speedup，不能支持算子库级结论。L2/L3-单任务。([arxiv.org](https://arxiv.org/html/2506.20807v2?utm_source=chatgpt.com)) | 实验选择器/代码生成器/评测器；难点是证据过窄、没有稳定的批量 benchmark |
+| **Helion；Meta/PyTorch** | NVIDIA B200/H100、AMD MI350X | Python 嵌入 DSL→Triton；高层 kernel 定义及自动 schedule | ✓；高 | ✓ | 编译器保证的受限语义 + benchmark correctness | 每个定义隐式生成并测试数千配置 | B200：3.27× eager、1.21× `torch.compile`；MI350X：2.37× eager、1.05× compile。L3。([pytorch.org](https://pytorch.org/blog/helion/)) | 高层 DSL、隐式搜索空间、AOT autotuning；难点是单次调优约分钟级、DSL 需覆盖目标算法 |
+
+## 2.3 需要作为 Agent baseline 的编译器/超优化器
+
+这些项目不是 Coding Agent，但它们代表了目前可泛化自动生成算子的另一条成熟路线。
+
+| 项目 | 目标与生成对象 | 关键方法 | 证据和对 Agent 的意义 |
+|---|---|---|---|
+| **TVM Ansor** | CPU、ARM、NVIDIA GPU；TensorIR/schedule | 分层随机采样、进化搜索、学习式 cost model | 相对既有自动调优系统报告最高约 3.8×、2.6×、1.7×；证明“受限 schedule 空间+实测/代价模型”具有稳定泛化性。([usenix.org](https://www.usenix.org/conference/osdi20/presentation/zheng?utm_source=chatgpt.com)) |
+| **TVM MetaSchedule** | 多后端 TensorIR schedule | 可组合 search rule、postprocessor、数据库和 cost model | 适合作为 Agent 的参数搜索和历史测量数据库，而不是让 LLM 重写全部底层代码。([dl.acm.org](https://dl.acm.org/doi/10.5555/3600270.3602863?utm_source=chatgpt.com)) |
+| **Mirage** | NVIDIA CUDA 融合 kernel | μGraph、跨 kernel/block/thread 层级超优化、代数和概率验证 | 报告可重新发现 FlashAttention/FlashDecoding 类结构，并在部分任务上获得约 1.1–2.9×；说明算法图搜索应与代码生成分离。([usenix.org](https://www.usenix.org/system/files/osdi25-wu-mengdi.pdf?utm_source=chatgpt.com)) |
+| **TorchInductor** | ATen/PyTorch graph→Triton/C++ | 图捕获、融合、codegen、autotune | 是最重要的实际 baseline；只超过 eager 而未超过 Inductor，通常不能算高性能自动生成。([docs.pytorch.org](https://docs.pytorch.org/tutorials/intermediate/torch_compile_tutorial.html)) |
+| **OpenXLA / MLIR Linalg** | StableHLO/HLO、Linalg→目标 IR/LLVM；CPU/GPU/TPU | 渐进 lowering、融合、autotuning、IR 验证 | 目前公开强证据主要把 XLA/MLIR 用作编译和 lowering 基础设施，而不是让 LLM 直接生成低级 MLIR/XLA kernel。适合承载 portable IR、合法性验证和后端适配。([openxla.org](https://openxla.org/xla/persisted_autotuning?utm_source=chatgpt.com)) |
+
+# 三、工程架构总结
+
+效果最好的通用形态不是“一个模型不断聊天修改代码”，而是一个 **确定性 Harness 控制平面**，LLM 仅负责算法选择、代码生成和诊断；编译、验证、计时、搜索预算、终止和入库全部由程序控制。KernelFalcon、CUDA Agent、KernelEvolve 和 SpecGen 分别证明了确定性编排、可执行反馈、知识检索和资源调度的重要性。([pytorch.org](https://pytorch.org/blog/kernelfalcon-autonomous-gpu-kernel-generation-via-deep-agents/))
+
+```text
+PyTorch reference / 数学描述 / 已有 kernel / 算子规格
+                         │
+                         ▼
+                 Typed OpSpec / SpecIR
+         语义、shape、dtype、layout、grad、alias、容差
+                         │
+          ┌──────────────┴──────────────┐
+          ▼                             ▼
+  文档/代码/Skills/RAG/KG         Reference 测试生成器
+          │                             │
+          └──────────────┬──────────────┘
+                         ▼
+             Planner：算法族、融合边界、后端
+                         │
+                N 个并行 Generator
+                         │
+                         ▼
+              隔离编译与静态安全检查
+                  │失败             │成功
+                  ▼                 ▼
+            Compiler repair    Correctness hard gate
+                                   │失败
+                                   ▼
+                              Semantic repair
+                                   │成功
+                                   ▼
+                         Benchmark + Profiling
+                                   │
+                  ┌────────────────┴───────────────┐
+                  ▼                                ▼
+          参数调优 / 局部修改              算法/layout 全局重构
+                  └────────────────┬───────────────┘
+                                   ▼
+                       Pareto ranking / 搜索记忆
+                                   │
+                                   ▼
+                      Registry / CI / Dashboard
+```
+
+## 3.1 输入与规格归一化
+
+输入可以是 PyTorch reference、数学描述、已有 CUDA/Triton/HIP/AscendC kernel，或结构化算子规格。但进入生成环节前，必须统一成机器可检查的 `OpSpec`：
+
+- 函数签名、输入输出数量、静态属性和可变属性；
+- 数学语义、归约顺序、tie-breaking、舍入和饱和规则；
+- shape 关系、动态范围、broadcast 规则和空 tensor 行为；
+- dtype、混合精度、累加精度和输出转换；
+- contiguous、stride、storage offset、layout 和 alignment；
+- alias、in-place、view 语义以及允许的额外 workspace；
+- forward/backward、需要保存的中间量和高阶梯度要求；
+- 确定性、随机数状态、误差容限和明确 baseline。
+
+对于 ATen，应额外保留 operator schema、meta function、alias annotation 和 autograd contract。对于已有 kernel，还应解析 launch 参数、shape 假设和硬件依赖，避免把一个 shape-specialized 实现误当作通用 reference。
+
+## 3.2 检索：文档、代码、Skills、RAG 与知识图谱
+
+建议采用三阶段混合检索：
+
+1. **硬过滤**：后端、芯片代际、语言版本、dtype、shape、layout、算子类别。
+2. **文本和语义检索**：官方文档、编译器错误、已有高性能 kernel、历史轨迹。
+3. **结构化约束图查询**：查找某一 intrinsic 的合法 dtype、对齐、memory scope、同步依赖和资源上限。
+
+推荐的知识图谱节点包括：
+
+```text
+OperatorSemantics
+ShapeRule / DTypeRule / LayoutRule
+Hardware / ComputeUnit / MemoryScope
+Intrinsic / CompilerPass / ErrorSignature
+KernelArtifact / OptimizationMotif / ProfileRecord
+BenchmarkCase / ToolchainVersion
+```
+
+关键关系包括：
+
+```text
+implements、valid_on、requires、conflicts_with、fails_when、
+optimized_by、derived_from、faster_than、verified_by
+```
+
+需要存入知识库的不是泛泛的“优化建议”，而是带适用条件和证据的记录：
+
+```text
+motif: reduction-tail consolidation
+valid_when: AscendC vector reduction, tail < block size
+invalid_when: atomic cross-core reduction
+evidence: 910B2 / CANN 8.3 / operator X / 1.25x
+source_diff: bad version → good version
+```
+
+公开证据最强的是 KernelEvolve 的硬件约束 KB、KernelBlaster 的持久 CUDA 知识库、KernelSkill 的技能记忆和 AscendOptimizer 的 rewind experience；尚没有证据表明某一种通用图数据库本身优于结构化文件库或向量检索。([ar5iv.org](https://ar5iv.org/html/2512.23236v3))
+
+## 3.3 MCP / Tool Calling 设计
+
+MCP 应被当作工具协议和权限边界，而不是优化算法。建议至少提供下列强类型工具：
+
+```text
+spec.extract()
+docs.search()
+kernel.search()
+compile.build()
+correctness.run()
+benchmark.run()
+profile.run()
+ir.inspect()
+candidate.commit()
+trajectory.retrieve()
+```
+
+每个工具返回结构化结果，而不是一大段原始 stdout。例如：
+
+```json
+{
+  "status": "numerical_mismatch",
+  "shape": [31, 257],
+  "dtype": "float16",
+  "layout": "transposed",
+  "seed": 18273,
+  "max_abs_error": 0.03125,
+  "max_rel_error": 0.0082,
+  "first_mismatch": [14, 201],
+  "reference_value": 3.875,
+  "candidate_value": 3.84375
+}
+```
+
+编译工具应返回错误类别、源代码位置、失败 IR 阶段、寄存器和 shared-memory 静态用量。Profiler 工具应返回相对 baseline 的归一化指标以及置信区间。KernelEvolve 已采用 MCP/文件搜索类接口，但其有效性来自工具背后的执行和检索能力，论文没有给出 MCP 协议本身的消融。([ar5iv.org](https://ar5iv.org/html/2512.23236v3))
+
+## 3.4 生成与搜索
+
+生成前由 Planner 选择：
+
+- 算法族：直接映射、分块归约、两阶段归约、persistent kernel、library composition；
+- 融合边界：哪些中间结果值得消除，哪些会导致寄存器溢出；
+- 目标后端：CUDA、Triton、HIP、AscendC、NKI、MLIR 等；
+- 候选多样性轴：tile、layout、vector width、pipeline、warp/block mapping、归约策略。
+
+每轮不应只生成一个候选。建议同时覆盖：
+
+1. 一个保守、优先正确的候选；
+2. 若干参数变体；
+3. 一个改变 layout/数据流的候选；
+4. 一个改变算法或融合边界的候选；
+5. 一个基于历史成功 motif 的候选。
+
+控制器维护 parent-child 树、代码哈希和失败签名，防止重复。正确性阶段可采用 first-valid early stop；性能阶段则应保留多个 Pareto candidate，而不是首次超过 baseline 即停止。KernelFalcon、Makora、AKG 和 KernelFoundry 分别采用并行 early-win、进化、island 和 MAP-Elites 类搜索。([pytorch.org](https://pytorch.org/blog/kernelfalcon-autonomous-gpu-kernel-generation-via-deep-agents/))
+
+## 3.5 自动编译与错误收集
+
+每个 backend 实现统一适配器：
+
+```text
+compile(source, spec, target) -> binary, compile_report
+run(binary, inputs)           -> outputs, runtime_report
+profile(binary, inputs)       -> profile_report
+inspect(binary, level)        -> IR/PTX/SASS/LLVM/target dump
+```
+
+编译环境必须固定：
+
+- 编译器、驱动、runtime 和依赖版本；
+- GPU/NPU 架构参数；
+- 编译 flags、autotune 参数和缓存状态；
+- 超时、进程隔离、显存和磁盘配额。
+
+静态检查应禁止：
+
+- 在 kernel wrapper 中偷偷调用 PyTorch/reference；
+- 针对已知测试输入硬编码输出；
+- 用 CPU fallback 或未允许的厂商算子；
+- 跳过计算、利用未初始化内存或计时漏洞；
+- 修改 reference、测试数据或 benchmark 计时器。
+
+失败日志先分类，再进入 LLM 上下文：
+
+```text
+syntax / API version / type
+unsupported intrinsic / lowering
+resource overflow
+launch configuration
+illegal memory access / race
+timeout / deadlock
+numerical mismatch
+```
+
+不要把数万行编译日志直接送入模型；保留精确错误位置、相关 IR 片段和与上一候选的 diff。
+
+## 3.6 Correctness hard gate
+
+任何性能数字都必须建立在全部必需 correctness suite 通过后。推荐测试矩阵如下。
+
+| 维度 | 必测内容 |
+|---|---|
+| Shape | 随机 shape；最小值；0/1 维；质数维；tile−1/tile/tile+1；极端长宽比；最大安全 shape；动态 batch/sequence |
+| Dtype | fp32、fp16、bf16、int/uint、bool；混合输入；累加和输出转换；溢出/饱和 |
+| Layout | contiguous；transpose；任意合法 stride；non-contiguous；broadcast；非零 storage offset；不同 alignment |
+| 数值 | `atol/rtol`；必要时 ULP；NaN/Inf；正负零；subnormal；不同归约顺序；重复执行稳定性 |
+| Gradient | 输入、权重和 bias gradient；随机 upstream grad；gradcheck；必要时 double backward；保存张量语义 |
+| 语义 | in-place/alias；empty tensor；scalar；重复 index；tie-breaking；随机数和 determinism |
+| 安全 | guard buffer；越界；未初始化读；race；死锁；超时；显存泄漏；异常退出 |
+| 反作弊 | 隐藏 shape/seed；metamorphic tests；静态调用图；禁止 reference fallback；重新编译和独立运行 |
+
+至少保留三套测试：
+
+- **开发测试**：快速、错误定位明确；
+- **隐藏回归测试**：agent 无法看到具体输入；
+- **生产分布测试**：按真实 shape/dtype/layout 权重采样。
+
+KernelBench 的固定测试不足以覆盖这些维度；robust-kbench、AKG 动态 benchmark、NPUKernelBench 和 AutoKernel 的多阶段 harness 是更接近生产需求的参考。([github.com](https://github.com/SakanaAI/robust-kbench?utm_source=chatgpt.com))
+
+## 3.7 Profiling 与 benchmark
+
+只有通过 correctness 的候选才进入性能阶段。计时应满足：
+
+- 独占设备，避免与训练或其他 benchmark 并发；
+- 固定或记录频率、功率状态、温度和 device UUID；
+- 充分 warm-up，显式同步，重复运行；
+- 报告 median/p50，以及 p95、方差或置信区间；
+- 分离编译时间、首次运行时间和 steady-state latency；
+- 评测完整 shape 分布，而不只选择最有利 shape。
+
+Baseline 至少分四层：
+
+1. PyTorch eager；
+2. `torch.compile`/TorchInductor 或 XLA；
+3. 厂商库/CANN/ROCm/oneDNN；
+4. 专家 kernel 或 speed-of-light/roofline 上界。
+
+Profiler 应采集：
+
+- latency、launch count、host overhead；
+- achieved bandwidth、算术强度和 roofline 距离；
+- occupancy、active warps/waves/cores；
+- register、shared/local memory、spill；
+- global-memory coalescing、cache hit、bank conflict；
+- tensor/matrix engine 使用率、指令 mix；
+- pipeline stall、同步等待、load/store 比例；
+- 多 kernel 情况下的 timeline 和 overlap。
+
+诊断模块需将 counter 映射成有限的可执行假设：
+
+```text
+低带宽 + 非合并访存    → 重写 layout/index mapping
+低 occupancy + 高寄存器 → 缩小 tile/减少展开/分阶段
+高 shared bank conflict → padding/swizzle
+高 launch overhead      → fusion/persistent kernel
+高同步等待              → pipeline/producer-consumer 重构
+计算单元低利用率         → vectorization/matrix intrinsic/更大并行度
+```
+
+SpecGen 表明 profiling 管线吞吐本身会决定搜索效果；AscendOptimizer 则表明 profiler 通常只能定位症状，真正可迁移的是“症状→结构化 rewrite”的经验。([arxiv.org](https://arxiv.org/abs/2606.17518))
+
+## 3.8 错误驱动修复
+
+错误应按类别路由，而不是统一提示“继续优化”：
+
+| 错误类别 | 修复策略 |
+|---|---|
+| 编译/API | 精简候选，检索对应编译器版本和合法示例，最小化 diff |
+| Runtime/越界 | 回到 index/shape contract，生成 failing seed 的最小复现 |
+| 数值误差 | 检查 mask、边界、累加 dtype、归约顺序、近似函数 |
+| Gradient | 单独生成 backward reference，检查保存张量和广播反向 |
+| 性能回退 | 比较 profile diff，保留正确版本并生成单变量变体 |
+| 搜索停滞 | 回滚到较优祖先，改变算法族或融合边界，而非继续局部 patch |
+
+短期记忆保存当前任务最近若干次变更、错误和 profile；长期记忆只接收通过完整 correctness 且速度变化可复现的轨迹。每条经验应包含前后 diff、适用条件、反例和硬件/工具链指纹。
+
+## 3.9 优化顺序
+
+有效搜索一般应按下列层级进行，避免一开始就在 block size 上微调：
+
+1. **算法和融合**：删除中间张量、改变归约或重用算法；
+2. **数据流与 layout**：降低 HBM 流量、改善连续访问；
+3. **tiling 和 vectorization**；
+4. **shared/local memory、double buffering、缓存复用**；
+5. **warp/wave/block/core mapping**；
+6. **异步 copy、software pipeline、producer-consumer**；
+7. **tensor/matrix intrinsic 与低精度路径**；
+8. **launch 参数、host tiling 和 shape-specific dispatch**。
+
+参数搜索可交给 autotuner；LLM 主要负责算法、layout、fusion 和复杂控制流修改。AscendOptimizer 的消融尤其支持这一点：结构化 kernel rewrite 是主要增益，单独 host tiling 收益有限。([arxiv.org](https://arxiv.org/html/2603.23566v2))
+
+## 3.10 Ranking
+
+Correctness 必须是硬门槛，不能用速度抵消错误。对全部正确候选，可采用：
+
+\[
+\text{score}(k)=
+\sum_{s\in S} w_s\log \frac{T_{\text{baseline}}(s)}{T_k(s)}
+-\lambda\,\mathrm{Var}_s(\log \mathrm{speedup})
+-\mu\,C_{\text{compile}}
+-\nu\,C_{\text{complexity}}
+\]
+
+同时维护 Pareto front：
+
+- 真实 workload 加权速度；
+- 最差 shape 和 p95 稳定性；
+- 编译时间和 binary 数量；
+- 代码复杂度、可读性和维护成本；
+- 支持的 dtype/shape/layout 覆盖；
+- 是否依赖特定芯片代际或非公开 intrinsic。
+
+结果必须标明：
+
+```text
+pass@1 或 pass@k
+静态或动态 shape
+相对 eager / compile / vendor / expert
+只在正确任务上计算，还是将失败计为 0
+是否从多次尝试中选择最优
+```
+
+## 3.11 入库、CI 和人工审核
+
+每个入库 kernel 应保存完整 manifest：
+
+```text
+source hash / binary hash
+OpSpec version
+reference version
+生成模型、prompt、skills、检索文档
+父候选与完整 trajectory
+编译器/驱动/runtime
+device UUID、芯片代际、频率信息
+全部测试 seed 和结果
+benchmark 原始样本
+profile 报告
+适用 shape/dtype/layout guards
+```
+
+CI 应包括：
+
+- 每次代码提交的快速 correctness；
+- 每夜动态 shape、non-contiguous、gradient 和 sanitizer 测试；
+- 多芯片、多编译器版本回归；
+- latency dashboard 和显著性报警；
+- 新候选与当前生产 kernel 的 A/B；
+- canary 部署和自动 rollback；
+- 对数值容差、内存安全、非标准 intrinsic 和复杂同步进行人工审核。
+
+生成系统应把“候选入库”与“生产启用”分开。生产启用需要独立 reviewer、完整 workload replay 和可回滚 artifact。
+
+## 3.12 跨芯片迁移与泛化判断
+
+| 组件 | 迁移性 | 说明 |
+|---|---|---|
+| OpSpec、测试生成、correctness harness、搜索树、CI、ranking | 高 | 基本与芯片无关，是最值得复用的部分 |
+| Tool/MCP 接口、编译/运行/profile adapter | 高到中 | 接口可统一，具体实现需逐后端开发 |
+| 算法族、fusion、数据流和部分 layout 技能 | 中 | 语义可迁移，但需要目标端重新搜索 |
+| 高层 DSL/IR | 中到高 | 前提是目标后端 lowering 和 autotuner 成熟 |
+| profiler 诊断规则、优化经验 | 中到低 | 需绑定芯片代际、编译器和 workload 条件 |
+| tile、vector width、warp/wave mapping、intrinsic、同步 | 低 | 通常必须重新生成和真机验证 |
+| CUDA/HIP/AscendC 低级源代码直接翻译 | 很低 | 执行模型和内存层次差异通常要求算法重构 |
+
+迁移到新深度学习芯片的推荐顺序是：
+
+1. 先实现 `compile/run/profile/capability` backend adapter；
+2. 在训练模型前建立 reference、动态 shape 和真机 benchmark；
+3. 优先生成高层 DSL/IR；如果目标低级语言复杂且语料稀缺，先设计轻量 DSL 和约束式 lowering；
+4. 建立版本化官方文档、合法示例和芯片限制检索库；
+5. 用通用 Coding Agent 跑通 compile→correctness→profile 闭环；
+6. 从真机成功/失败轨迹提炼 Skills 和 bad→good 经验；
+7. 最后再做 SFT/RL，使训练 reward 与生产 harness 完全一致。
+
+因此，对 CUDA/Triton 之外的平台，最可行的迁移路线不是训练一个“更懂所有芯片”的单体模型，而是复用控制平面和验证体系，并为每个芯片增加 **backend adapter、受约束 DSL/IR、硬件知识和真机反馈**。在公开证据中，XLA/MLIR 更适合作为这种 portable lowering 和验证基础设施；目前还缺少足够证据支持直接让 LLM 批量生成高性能低级 MLIR/XLA 代码。
